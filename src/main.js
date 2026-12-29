@@ -9,6 +9,7 @@ import { fitBoardCanvas, drawBoard, drawNext, drawHud, showMsg, CELL } from './r
 import { fitBoardCanvas3d, drawBoard3d, drawNext3d } from './render3d.js';
 import { bootstrapTelegram, hideBackButton, showBackButton, onBack, isTelegram } from './telegram.js';
 import { recognizeGestures } from './touch.js';
+import { nextView, screenToWorld, screenAxisToWorld } from './camera.js';
 
 const $ = (id) => document.getElementById(id);
 const boardEl = $('board'), nextEl = $('next'), ctx = boardEl.getContext('2d'), nctx = nextEl.getContext('2d');
@@ -59,11 +60,11 @@ function menuSettings() {
 function hintText(dim, mode) {
   if (mode === 'pvp') {
     if (dim === 3) {
-      return 'P1: <b>WASD</b> — x/глубина · <b>R/F</b> — поворот z · <b>T/G</b> — поворот x · <b>Shift</b> — мягкое падение · <b>Пробел</b> — сброс · P2: <b>←/→</b> — x · <b>↑/↓</b> — глубина · <b>numpad 8/2</b> и <b>, / .</b> — поворот y · <b>PageUp/9 / PageDown/3</b> и <b>/</b> — поворот x · <b>numpad 0</b> — мягкое падение · <b>Enter</b> — рестарт · <b>P</b> — пауза';
+      return 'P1: <b>WASD</b> — экранные влево/вправо/мягкое падение/сброс · <b>R/F</b> — поворот экранной оси z · <b>T/G</b> — экранной оси x · <b>Z/C</b> — вид камеры · <b>Shift</b> — мягкое падение · <b>Пробел</b> — сброс · P2: <b>←/→</b> — экранные влево/вправо · <b>↑/↓</b> — к себе/от себя · <b>numpad 8/2</b> и <b>, / .</b> — поворот y · <b>PageUp/9 / PageDown/3</b> и <b>/</b> — поворот экранной оси x · <b>numpad 0</b> — мягкое падение · <b>Enter</b> — рестарт · <b>P</b> — пауза';
     }
     return 'P1: <b>WASD</b> — влево/вправо/мягкое падение/сброс · <b>R/F</b> — поворот · P2: <b>←/→</b> — влево/вправо · <b>↓</b> — мягкое падение · <b>↑</b> — сброс · <b>numpad 7/1</b> и <b>, / .</b> — поворот · <b>Enter</b> — рестарт · <b>P</b> — пауза';
   }
-  if (dim === 3) return '3D: <b>←/→</b> по x · <b>↑/↓</b> по глубине (z) · <b>Q/A, W/S, E/D</b> — повороты вокруг x, y, z · <b>Shift</b> — мягкое падение · <b>Пробел</b> — сброс · <b>P</b> — пауза · <b>R</b> — рестарт';
+  if (dim === 3) return '3D: <b>←/→</b> по экрану влево/вправо · <b>↑/↓</b> к себе/от себя · <b>Q/A, W/S, E/D</b> — повороты вокруг экранных осей (влево-вправо / вертикаль / к себе-от себя) · <b>Z</b> — вид против часовой · <b>C</b> — по часовой · <b>Shift</b> — мягкое падение · <b>Пробел</b> — сброс · <b>P</b> — пауза · <b>R</b> — рестарт';
   return '2D: <b>стрелки</b> — сдвиг/мягкое падение · <b>Up / X</b> — поворот · <b>Пробел</b> — сброс · <b>P</b> — пауза · <b>R</b> — рестарт';
 }
 
@@ -72,6 +73,24 @@ let last = 0;
 let raf = 0;
 let msgTimer = 0;
 let mode = 'solo';
+let view = 0;      // вид камеры 3D: 0…3, шаг 90° вокруг вертикали (Z/C)
+
+// Экранное направление → мировой сдвиг (камера не трогает состояние игры:
+// вид влияет только на пересчёт управления). dir: left/right/in/out.
+function camShift(g, dir) {
+  if (!g || g.over || g.paused) return false;
+  const w = screenToWorld(dir, view);
+  return g.move(w.dx, 0, w.dz);
+}
+
+// Экранная ось поворота → мировая ось и знак (Q/A — «влево-вправо»,
+// E/D — «к себе-от себя», W/S — вертикаль, не меняется никогда).
+function camTurn(g, axis, dir) {
+  if (!g || g.over || g.paused) return false;
+  if (axis === 'y') return g.rotate3('y', dir);
+  const w = screenAxisToWorld(axis, view);
+  return g.rotate3(w.axis, w.sign * dir);
+}
 
 // --- Telegram-обвязка и тач (лист 1) ---------------------------------------
 
@@ -176,8 +195,8 @@ function applyTouchCmd(cmd) {
   const g = game;
   if (g.over || g.paused) return;
   if (cmd === 'rotate') g.rotate();
-  else if (cmd === 'left') g.moveLeft();
-  else if (cmd === 'right') g.moveRight();
+  else if (cmd === 'left') (g.dim === 3 ? camShift(g, 'left') : g.moveLeft());
+  else if (cmd === 'right') (g.dim === 3 ? camShift(g, 'right') : g.moveRight());
   else if (cmd === 'soft') g.softDrop();
   else if (cmd === 'hard') g.hardDrop();
 }
@@ -213,10 +232,10 @@ function render() {
     if (g1.dim === 3) {
       fitBoardCanvas3d(boardEl, g1.board);
       fitBoardCanvas3d(board2El, g2.board);
-      drawBoard3d(ctx, g1.board, g1.piece);
-      drawBoard3d(ctx2, g2.board, g2.piece);
-      drawNext3d(nctx, g1.next);
-      drawNext3d(nctx2, g2.next);
+      drawBoard3d(ctx, g1.board, g1.piece, { view });
+      drawBoard3d(ctx2, g2.board, g2.piece, { view });
+      drawNext3d(nctx, g1.next, { view });
+      drawNext3d(nctx2, g2.next, { view });
     } else {
       fitBoardCanvas(boardEl, g1.board);
       fitBoardCanvas(board2El, g2.board);
@@ -234,8 +253,8 @@ function render() {
     const g = game;
     if (g.dim === 3) {
       fitBoardCanvas3d(boardEl, g.board);
-      drawBoard3d(ctx, g.board, g.piece);
-      drawNext3d(nctx, g.next);
+      drawBoard3d(ctx, g.board, g.piece, { view });
+      drawNext3d(nctx, g.next, { view });
     } else {
       fitBoardCanvas(boardEl, g.board);
       drawBoard(ctx, g.board, g.piece);
@@ -263,22 +282,29 @@ function frame(now) {
 
 function pvpKeys(k, g1, g2) {
   // Игрок 1 — WASD (движение), R/F (+T/G в 3D) повороты, Shift/Пробел падение.
-  if (k === 'a' || k === 'A') return g1.moveLeft();
-  if (k === 'd' || k === 'D') return g1.moveRight();
+  // Движение и повороты — экранные направления: при виде 0 совпадают с
+  // мировыми (как было), при повороте камеры пересчитываются в camera.js.
+  if (k === 'a' || k === 'A') return camShift(g1, 'left');
+  if (k === 'd' || k === 'D') return camShift(g1, 'right');
   if (k === 's' || k === 'S') return g1.softDrop();
   if (k === 'w' || k === 'W') return g1.hardDrop();
-  if (k === 'r' || k === 'R') return g1.rotate(g1.dim === 3 ? 'z' : undefined, 1);
-  if (k === 'f' || k === 'F') return g1.rotate(g1.dim === 3 ? 'z' : undefined, -1);
-  if (g1.dim === 3 && (k === 't' || k === 'T')) return g1.rotate3('x', 1);
-  if (g1.dim === 3 && (k === 'g' || k === 'G')) return g1.rotate3('x', -1);
+  if (g1.dim === 3) {
+    if (k === 'r' || k === 'R') return camTurn(g1, 'z', 1);
+    if (k === 'f' || k === 'F') return camTurn(g1, 'z', -1);
+    if (k === 't' || k === 'T') return camTurn(g1, 'x', 1);
+    if (k === 'g' || k === 'G') return camTurn(g1, 'x', -1);
+  } else {
+    if (k === 'r' || k === 'R') return g1.rotate(undefined, 1);
+    if (k === 'f' || k === 'F') return g1.rotate(undefined, -1);
+  }
   if (k === 'Shift') return g1.softDrop();
   if (k === ' ' || k === 'Spacebar') return g1.hardDrop();
   // Игрок 2 — стрелки (движение), numpad и `,./` — повороты.
   if (g2.dim === 3) {
-    if (k === 'ArrowLeft') return g2.moveLeft();
-    if (k === 'ArrowRight') return g2.moveRight();
-    if (k === 'ArrowUp') return g2.moveIn();
-    if (k === 'ArrowDown') return g2.moveOut();
+    if (k === 'ArrowLeft') return camShift(g2, 'left');
+    if (k === 'ArrowRight') return camShift(g2, 'right');
+    if (k === 'ArrowUp') return camShift(g2, 'in');
+    if (k === 'ArrowDown') return camShift(g2, 'out');
     if (k === '0' || k === 'Insert') return g2.softDrop(); // numpad 0
   } else {
     if (k === 'ArrowLeft') return g2.moveLeft();
@@ -286,10 +312,15 @@ function pvpKeys(k, g1, g2) {
     if (k === 'ArrowDown') return g2.softDrop();
     if (k === 'ArrowUp') return g2.hardDrop();
   }
-  if (k === 'Home' || k === '7' || k === ',') return g2.rotate(g2.dim === 3 ? 'y' : undefined, 1);
-  if (k === 'End' || k === '1' || k === '.') return g2.rotate(g2.dim === 3 ? 'y' : undefined, -1);
-  if (g2.dim === 3 && (k === 'PageUp' || k === '9' || k === '/')) return g2.rotate3('x', 1);
-  if (g2.dim === 3 && (k === 'PageDown' || k === '3' || k === 'Delete')) return g2.rotate3('x', -1);
+  if (g2.dim === 3) {
+    if (k === 'Home' || k === '7' || k === ',') return camTurn(g2, 'y', 1);
+    if (k === 'End' || k === '1' || k === '.') return camTurn(g2, 'y', -1);
+    if (k === 'PageUp' || k === '9' || k === '/') return camTurn(g2, 'x', 1);
+    if (k === 'PageDown' || k === '3' || k === 'Delete') return camTurn(g2, 'x', -1);
+  } else {
+    if (k === 'Home' || k === '7' || k === ',') return g2.rotate(undefined, 1);
+    if (k === 'End' || k === '1' || k === '.') return g2.rotate(undefined, -1);
+  }
   return false;
 }
 
@@ -298,9 +329,11 @@ function onKey(e) {
   const k = e.key;
   const handled = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ', 'Spacebar', 'p', 'P', 'r', 'R', 'Enter', 'PageUp', 'PageDown', '9', '3',
     'a', 'A', 'd', 'D', 's', 'S', 'w', 'W', 'f', 'F', 't', 'T', 'g', 'G', 'Shift',
-    '0', '1', '7', ',', '.', '/', 'Home', 'End', 'Insert', 'Delete'].includes(k);
+    '0', '1', '7', ',', '.', '/', 'Home', 'End', 'Insert', 'Delete', 'z', 'Z', 'c', 'C'].includes(k);
   if (!handled) return;
   e.preventDefault();
+  if (k === 'z' || k === 'Z') { view = nextView(view, -1); render(); return; } // против часовой
+  if (k === 'c' || k === 'C') { view = nextView(view, 1); render(); return; }  // по часовой
   if (mode === 'pvp') {
     if (k === 'p' || k === 'P') { const p = game.pause(); btnPause.textContent = p ? 'Продолжить (P)' : 'Пауза (P)'; return; }
     if (k === 'Enter') { newGame(); return; }
@@ -313,17 +346,17 @@ function onKey(e) {
     if (k === 'p' || k === 'P') { togglePause(); return; }
     if (game.paused) return; // в паузе только P/R/Enter
     if (game.dim === 3) {
-      if (k === 'ArrowLeft') game.moveLeft();
-      else if (k === 'ArrowRight') game.moveRight();
-      else if (k === 'ArrowUp') game.moveIn();
-      else if (k === 'ArrowDown') game.moveOut();
+      if (k === 'ArrowLeft') camShift(game, 'left');
+      else if (k === 'ArrowRight') camShift(game, 'right');
+      else if (k === 'ArrowUp') camShift(game, 'in');
+      else if (k === 'ArrowDown') camShift(game, 'out');
       else if (k === 'Shift') game.softDrop();
-      else if (k === 'q' || k === 'Q') game.rotate3('x', 1);
-      else if (k === 'a' || k === 'A') game.rotate3('x', -1);
-      else if (k === 'w' || k === 'W') game.rotate3('y', 1);
-      else if (k === 's' || k === 'S') game.rotate3('y', -1);
-      else if (k === 'e' || k === 'E') game.rotate3('z', 1);
-      else if (k === 'd' || k === 'D') game.rotate3('z', -1);
+      else if (k === 'q' || k === 'Q') camTurn(game, 'x', 1);
+      else if (k === 'a' || k === 'A') camTurn(game, 'x', -1);
+      else if (k === 'w' || k === 'W') camTurn(game, 'y', 1);
+      else if (k === 's' || k === 'S') camTurn(game, 'y', -1);
+      else if (k === 'e' || k === 'E') camTurn(game, 'z', 1);
+      else if (k === 'd' || k === 'D') camTurn(game, 'z', -1);
       else if (k === ' ' || k === 'Spacebar') game.hardDrop();
     } else {
       if (k === 'ArrowLeft') game.moveLeft();
