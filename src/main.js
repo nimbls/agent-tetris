@@ -11,6 +11,7 @@ import { bootstrapTelegram, hideBackButton, showBackButton, onBack, isTelegram }
 import { recognizeGestures } from './touch.js';
 import { nextView, screenToWorld, screenAxisToWorld } from './camera.js';
 import { hitTestArrows, drawGlyph, GLYPH_R } from './arrows.js';
+import { getBest, refreshBest, setBest } from './records.js';
 
 const $ = (id) => document.getElementById(id);
 const boardEl = $('board'), nextEl = $('next'), ctx = boardEl.getContext('2d'), nctx = nextEl.getContext('2d');
@@ -19,6 +20,7 @@ const sizeSel = $('sizeSel'), dim2 = $('dim2'), dim3 = $('dim3'), modeSolo = $('
 const btnNew = $('btnNew'), btnPause = $('btnPause');
 const elScore = $('score'), elLevel = $('level'), elLines = $('lines');
 const elScore2 = $('score2'), elLevel2 = $('level2'), elLines2 = $('lines2');
+const elBest = $('best'), elBest2 = $('best2');
 const msgEl = $('msg'), msgText = $('msgText');
 const wrap2 = $('wrap2'), hud2 = $('hud2'), hint1 = $('hint1'), hint2 = $('hint2');
 
@@ -81,6 +83,7 @@ let view = 0;      // вид камеры 3D: 0…3, шаг 90° вокруг в
 let arrowLayout = null;   // соло / board (player 1 в pvp)
 let arrowLayout2 = null;  // board2 (player 2 в pvp)
 let pressedArrow = null;  // {axis, dir} — подсветка стрелки на рендере
+let recordAnnounced = false; // соло: рекорд для текущих dim/size уже проверен в конце игры (setBest вызывается один раз, не каждый кадр)
 
 // Экранное направление → мировой сдвиг (камера не трогает состояние игры:
 // вид влияет только на пересчёт управления). dir: left/right/in/out.
@@ -271,6 +274,8 @@ function newGame() {
   const s = menuSettings();
   saveSettings(s);
   mode = s.mode;
+  recordAnnounced = false;                       // новая игра — рекорд проверяем заново в конце
+  refreshBest(s.dim, s.size);                    // подтянуть рекорд из хранилища в кэш (ошибки глушатся)
   const w = s.dim === 3 ? 6 : 10, h = s.dim === 3 ? 12 : 20, d = s.dim === 3 ? DEPTH_3D : 1;
   if (s.mode === 'pvp') {
     game = new Versus({ size: s.size, dim: s.dim, width: w, height: h, depth: d, gravityMs: 750 });
@@ -317,6 +322,8 @@ function render() {
     }
     drawHud(elScore, elLevel, elLines, g1);
     drawHud(elScore2, elLevel2, elLines2, g2);
+    if (elBest) elBest.textContent = getBest(g1.dim, g1.size) ?? '—'; // рекорд пары, показ без записи
+    if (elBest2) elBest2.textContent = getBest(g1.dim, g1.size) ?? '—';
     if (game.winner !== null) showMsg(msgEl, msgText, `Победил игрок ${game.winner} (${g1.dim === 3 ? '3D' : '2D'}). Enter — заново.`);
     else if (g1.paused) showMsg(msgEl, msgText, 'Пауза');
     else showMsg(msgEl, msgText, '');
@@ -334,8 +341,14 @@ function render() {
       drawNext(nctx, g.next);
     }
     drawHud(elScore, elLevel, elLines, g);
-    if (g.gameOver) showMsg(msgEl, msgText, `Игра окончена. Счёт: ${g.score}. R — заново.`);
-    else if (g.paused) showMsg(msgEl, msgText, 'Пауза');
+    if (elBest) elBest.textContent = getBest(g.dim, g.size) ?? '—'; // рекорд пары (dim,size), без записи
+    if (g.gameOver) {
+      if (!recordAnnounced) {
+        recordAnnounced = true; // setBest один раз при переходе в gameOver, не каждый кадр
+        const isNew = setBest(g.dim, g.size, g.score); // превышение → true и запись; ошибки глушатся
+        showMsg(msgEl, msgText, `Игра окончена. Счёт: ${g.score}.${isNew ? ' Новый рекорд!' : ''} R — заново.`);
+      }
+    } else if (g.paused) showMsg(msgEl, msgText, 'Пауза');
     else showMsg(msgEl, msgText, '');
   }
 }

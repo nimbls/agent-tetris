@@ -6,12 +6,10 @@
 // Формат id комнаты: как в ADR-0001 (startapp в Telegram) и spec.md.
 export const ROOM_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
-// Ключи хранилища рекордов (spec: «Рекорды»). Используются src/records.js
-// (будущий лист); здесь — только константы.
-export const STORE_KEYS = {
-  settings: 'agent-tetris:settings',
-  best: (dim, size) => `best:${dim}:${size}`,
-};
+// Ключи хранилища (spec: «Рекорды») — единственный источник правды в
+// src/config.js (лист 5); здесь реэкспорт для обратной совместимости
+// (лист 1 уже отдавал STORE_KEYS отсюда): листы 6–7 берут имена из config.
+export { STORE_KEYS } from './config.js';
 
 // Публичный адрес Mini App для приглашения (spec: «Адреса»).
 export const INVITE_URL = 'https://t.me/giga_tetris_ulta_deluxe_bot/gigatetris';
