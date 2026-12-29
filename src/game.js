@@ -195,7 +195,7 @@ export class Game {
     this.over = false;
     this.paused = false;
     this.gravityTimer = 0;
-    this.next = pickRandom(this.size, this.dim, this.rng);
+    this.next = this.pickNext();
     this.spawn();
   }
 }

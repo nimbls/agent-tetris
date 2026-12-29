@@ -105,53 +105,55 @@ test('победитель: одновременное заполнение — 
   assert.ok(v.winner === 1 || v.winner === 2);
 });
 
-test('одинаковая последовательность фигур при общем seed', () => {
+test('одинаковая последовательность фигур при общем seed (реальные фиксации, разный темп)', () => {
   const rng = seeded(42);
-  const v = new Versus({ width: 6, height: 10, rng });
+  const v = new Versus({ width: 10, height: 20, rng });
   const g1 = v.game(1);
   const g2 = v.game(2);
-  // При общем потоке фигур текущие и следующие совпадают позлементно.
   const pieceKey = (p) => (p ? p.cells.map((c) => c.join(',')).sort().join('|') : 'null');
-  const nextKey = (n) => (n && n.length ? n.map((c) => c.join(',')).sort().join('|') : 'null');
-  assert.equal(pieceKey(g1.piece), pieceKey(g2.piece), 'после создания: текущие фигуры совпадают');
-  assert.equal(nextKey(g1.next), nextKey(g2.next), 'после создания: следующие фигуры совпадают');
-  const first = pieceKey(g1.piece);
-  const firstNext = nextKey(g1.next);
-  // Продвигаем поток: оба фиксируют текущую фигуру (piece=null), Versus
-  // сбрасывает общий next, затем spawn у обоих берёт новую общую фигуру.
-  g1.piece = null;
-  g2.piece = null;
-  v.tick(16); // оба без фигуры → sharedNext сброшен → новая общая фигура
-  g1.spawn();
-  g2.spawn();
-  assert.equal(pieceKey(g1.piece), pieceKey(g2.piece), 'после продвижения: текущие фигуры совпадают');
-  assert.equal(nextKey(g1.next), nextKey(g2.next), 'после продвижения: следующие фигуры совпадают');
-  assert.notEqual(nextKey(g1.next), firstNext, 'новая фигура в потоке отличается от первой');
-  for (let i = 0; i < 6; i++) {
-    g1.piece = null;
-    g2.piece = null;
-    v.tick(16);
-    g1.spawn();
-    g2.spawn();
-    assert.equal(pieceKey(g1.piece), pieceKey(g2.piece), `раунд ${i}: фигуры совпадают`);
+  const streamKey = (s) => s.map((c) => c.join(',')).sort().join('|');
+  // Игрок 1 фиксирует 5 фигур, игрок 2 — 3 (разный темп игры).
+  const locked = [[], []];
+  for (let i = 0; i < 5; i++) {
+    if (g1.piece) locked[0].push(pieceKey(g1.piece));
+    g1.hardDrop();
   }
+  for (let i = 0; i < 3; i++) {
+    if (g2.piece) locked[1].push(pieceKey(g2.piece));
+    g2.hardDrop();
+  }
+  // k-я зафиксированная фигура у обоих — одна и та же фигура из потока.
+  for (let k = 0; k < 3; k++) {
+    assert.equal(locked[0][k], locked[1][k], `k-я зафиксированная фигура совпадает (2D)`);
+  }
+  // В потоке есть минимум 2 разные фигуры (не одна и та же вечно).
+  const distinct = new Set(v.stream.slice(0, 8).map(streamKey)).size;
+  assert.ok(distinct >= 2, `в потоке минимум 2 разные фигуры, а не одна (2D, distinct=${distinct})`);
+  // Поток действительно продвигался по индексам обоих игроков.
+  assert.ok(v.idx[0] > 2 && v.idx[1] > 2, 'счётчики выдачи обоих игроков двигались');
 });
 
-test('одинаковая последовательность фигур при общем seed в 3D', () => {
+test('одинаковая последовательность фигур при общем seed в 3D (реальные фиксации, разный темп)', () => {
   const rng = seeded(99);
-  const v = new Versus({ dim: 3, width: 5, height: 8, depth: 3, rng });
+  const v = new Versus({ dim: 3, width: 6, height: 12, depth: 3, rng });
   const g1 = v.game(1);
   const g2 = v.game(2);
   const pieceKey = (p) => (p ? p.cells.map((c) => c.join(',')).sort().join('|') : 'null');
-  assert.equal(pieceKey(g1.piece), pieceKey(g2.piece), 'после создания: текущие фигуры совпадают');
-  for (let i = 0; i < 6; i++) {
-    g1.piece = null;
-    g2.piece = null;
-    v.tick(16);
-    g1.spawn();
-    g2.spawn();
-    assert.equal(pieceKey(g1.piece), pieceKey(g2.piece), `3D раунд ${i}: фигуры совпадают`);
+  const streamKey = (s) => s.map((c) => c.join(',')).sort().join('|');
+  const locked = [[], []];
+  for (let i = 0; i < 4; i++) {
+    if (g1.piece) locked[0].push(pieceKey(g1.piece));
+    g1.hardDrop();
   }
+  for (let i = 0; i < 2; i++) {
+    if (g2.piece) locked[1].push(pieceKey(g2.piece));
+    g2.hardDrop();
+  }
+  for (let k = 0; k < 2; k++) {
+    assert.equal(locked[0][k], locked[1][k], `k-я зафиксированная фигура совпадает (3D)`);
+  }
+  const distinct = new Set(v.stream.slice(0, 8).map(streamKey)).size;
+  assert.ok(distinct >= 2, `в потоке минимум 2 разные фигуры, а не одна (3D, distinct=${distinct})`);
 });
 
 test('feedGarbage: некорректный номер игрока ничего не ломает', () => {

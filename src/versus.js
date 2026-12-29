@@ -19,19 +19,21 @@ const DEFAULTS = {
 export class Versus {
   constructor(opts = {}) {
     const o = { ...DEFAULTS, ...opts };
-    // Один общий поток фигур на двоих: Versus держит sharedNext — «текущую
-    // общую фигуру». nextProvider отдаёт её копию обоим игрокам; новая
-    // фигура генерируется только когда Versus сбрасывает sharedNext (оба
-    // зафиксировали текущую / один выбыл). Так последовательности фигур у
-    // игроков совпадают позлементно при общем seed.
+    // Один общий поток фигур на двоих: Versus держит stream[] — массив
+    // сгенерированных фигур (копии клеток), и у каждого игрока свой
+    // счётчик выдачи idx[i]. Игрок i берёт stream[idx[i]++], при нехватке
+    // дописывается новая фигура через pickRandom(rng). Последовательность
+    // фигур у обоих игроков совпадает позлементно при любом темпе игры:
+    // k-я зафиксированная фигура каждого — это stream[k-1].
     this.rng = o.rng;
     this.size = o.size;
     this.dim = o.dim;
-    this.sharedNext = null;
+    this.stream = [];
+    this.idx = [0, 0];
     const self = this;
-    const nextProvider = () => {
-      if (self.sharedNext === null) self.sharedNext = pickRandom(self.size, self.dim, self.rng);
-      return self.sharedNext.map((c) => [...c]);
+    const makeProvider = (i) => () => {
+      if (self.idx[i] >= self.stream.length) self.stream.push(pickRandom(self.size, self.dim, self.rng));
+      return self.stream[self.idx[i]++].map((c) => [...c]);
     };
     const common = {
       size: o.size,
@@ -42,31 +44,30 @@ export class Versus {
       level: o.level,
       gravityMs: o.gravityMs,
       rng: this.rng,
-      nextProvider, // общий поток фигур для обоих игроков
     };
-    this.players = [new Game(common), new Game(common)];
+    this.players = [
+      new Game({ ...common, nextProvider: makeProvider(0) }),
+      new Game({ ...common, nextProvider: makeProvider(1) }),
+    ];
     // Очереди входящего мусора и колбэки вешаем на каждый Game.
-    this.players[0].onLock = () => this.applyGarbage(0);
+    // Мусор применяется в Game.lockAndSpawn после фиксации фигуры (один
+    // путь применения — без дублирования здесь).
     this.players[0].onClear = (cleared) => this.onCleared(0, cleared);
-    this.players[1].onLock = () => this.applyGarbage(1);
     this.players[1].onClear = (cleared) => this.onCleared(1, cleared);
     this.winner = null; // 1 | 2 — номер победившего игрока; null пока игра идёт
   }
 
   // Шаг таймера dtMs миллисекунд для обоих игроков. Возвращает true, пока
   // оба живы (после определения победителя тики не меняют состояние).
-  // Когда оба игрока зафиксировали текущую фигуру (piece === null у обоих) —
-  // поток фигур продвигается: следующая фигура у обоих будет новой общей.
   tick(dtMs) {
     if (this.winner !== null) return false;
     for (const g of this.players) g.tick(dtMs);
     this.checkWinner();
-    if (this.players.every((g) => g.piece === null)) this.sharedNext = null;
     return this.winner === null;
   }
 
   // Внешняя отправка мусора игроку (1 или 2): n рядов/слоёв в очередь.
-  // Очередь применяется после фиксации его фигуры (см. applyGarbage).
+  // Очередь применяется после фиксации его фигуры (в Game.lockAndSpawn).
   feedGarbage(player, n) {
     const i = player - 1;
     if (i !== 0 && i !== 1) return;
@@ -79,17 +80,6 @@ export class Versus {
     if (cleared < 2) return;
     const rival = i === 0 ? 1 : 0;
     this.players[rival].queueGarbage(cleared - 1);
-  }
-
-  // Применить очередь входящего мусора игрока i (вызывается из onLock —
-  // то есть строго после фиксации фигуры, не во время её падения).
-  applyGarbage(i) {
-    const g = this.players[i];
-    if (g.garbageQueue > 0) {
-      const n = g.garbageQueue;
-      g.garbageQueue = 0;
-      if (g.board.addGarbage(n, g.rng)) g.over = true;
-    }
   }
 
   // Проиграл тот, чей стакан заполнился первым (gameOver первым);
@@ -110,6 +100,14 @@ export class Versus {
     const p = this.players[0].paused ? false : true;
     for (const g of this.players) { g.paused = p; }
     return p;
+  }
+
+  // Рестарт: новый поток фигур (счётчики и stream сбрасываются), оба
+  // стакана заново. Игроки берут фигуры из нового общего потока.
+  restart() {
+    this.stream = [];
+    this.idx = [0, 0];
+    for (const g of this.players) g.restart();
   }
 
   // Удобный доступ к игрокам.

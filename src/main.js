@@ -168,13 +168,11 @@ function pvpKeys(k, g1, g2) {
     if (k === 'ArrowUp') return g2.moveIn();
     if (k === 'ArrowDown') return g2.moveOut();
     if (k === '0' || k === 'Insert') return g2.softDrop(); // numpad 0
-    if (k === ' ' || k === 'Spacebar') return g2.hardDrop();
   } else {
     if (k === 'ArrowLeft') return g2.moveLeft();
     if (k === 'ArrowRight') return g2.moveRight();
     if (k === 'ArrowDown') return g2.softDrop();
     if (k === 'ArrowUp') return g2.hardDrop();
-    if (k === ' ' || k === 'Spacebar') return g2.hardDrop();
   }
   if (k === 'Home' || k === '7' || k === ',') return g2.rotate(g2.dim === 3 ? 'y' : undefined, 1);
   if (k === 'End' || k === '1' || k === '.') return g2.rotate(g2.dim === 3 ? 'y' : undefined, -1);
@@ -193,7 +191,7 @@ function onKey(e) {
   e.preventDefault();
   if (mode === 'pvp') {
     if (k === 'p' || k === 'P') { const p = game.pause(); btnPause.textContent = p ? 'Продолжить (P)' : 'Пауза (P)'; return; }
-    if (k === 'Enter' || k === 'r' || k === 'R') { newGame(); return; }
+    if (k === 'Enter') { newGame(); return; }
     if (game.winner !== null) return; // после победы — только рестарт
     if (game.players[0].paused) return; // в паузе только P/Enter/R
     pvpKeys(k, game.game(1), game.game(2));
