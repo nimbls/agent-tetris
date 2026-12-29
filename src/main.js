@@ -1,18 +1,22 @@
 // Точка входа (index.html, type=module). Меню, настройки, клавиатура,
-// игровой цикл requestAnimationFrame + Game.tick(dt), отрисовка render2d.
-// Без зависимостей. Запуск: http-сервер (см. README) — file:// в части
-// браузеров блокирует ES-модули и localStorage.
+// игровой цикл requestAnimationFrame + Game.tick(dt) / Versus.tick(dt),
+// отрисовка render2d / render3d. Без зависимостей. Запуск: http-сервер
+// (см. README) — file:// в части браузеров блокирует ES-модули и localStorage.
 
 import { Game } from './game.js';
-import { fitBoardCanvas, drawBoard, drawNext, drawHud, showMsg, modeLabel } from './render2d.js';
+import { Versus } from './versus.js';
+import { fitBoardCanvas, drawBoard, drawNext, drawHud, showMsg } from './render2d.js';
 import { fitBoardCanvas3d, drawBoard3d, drawNext3d } from './render3d.js';
 
 const $ = (id) => document.getElementById(id);
 const boardEl = $('board'), nextEl = $('next'), ctx = boardEl.getContext('2d'), nctx = nextEl.getContext('2d');
+const board2El = $('board2'), next2El = $('next2'), ctx2 = board2El.getContext('2d'), nctx2 = next2El.getContext('2d');
 const sizeSel = $('sizeSel'), dim2 = $('dim2'), dim3 = $('dim3'), modeSolo = $('modeSolo'), modePvp = $('modePvp');
 const btnNew = $('btnNew'), btnPause = $('btnPause');
 const elScore = $('score'), elLevel = $('level'), elLines = $('lines');
+const elScore2 = $('score2'), elLevel2 = $('level2'), elLines2 = $('lines2');
 const msgEl = $('msg'), msgText = $('msgText');
+const wrap2 = $('wrap2'), hud2 = $('hud2'), hint1 = $('hint1'), hint2 = $('hint2');
 
 const STORE_KEY = 'agent-tetris:settings';
 const DEPTH_3D = 4;
@@ -49,83 +53,178 @@ function menuSettings() {
   };
 }
 
-let game = null;
+// Тексты подсказок с раскладками (соло — как было; pvp — две раскладки).
+function hintText(dim, mode) {
+  if (mode === 'pvp') {
+    if (dim === 3) {
+      return 'P1: <b>WASD</b> — x/глубина · <b>R/F</b> — поворот z · <b>T/G</b> — поворот x · <b>Shift</b> — мягкое падение · <b>Пробел</b> — сброс · P2: <b>←/→</b> — x · <b>↑/↓</b> — глубина · <b>numpad 8/2</b> и <b>, / .</b> — поворот y · <b>PageUp/9 / PageDown/3</b> и <b>/</b> — поворот x · <b>numpad 0</b> — мягкое падение · <b>Enter</b> — рестарт · <b>P</b> — пауза';
+    }
+    return 'P1: <b>WASD</b> — влево/вправо/мягкое падение/сброс · <b>R/F</b> — поворот · P2: <b>←/→</b> — влево/вправо · <b>↓</b> — мягкое падение · <b>↑</b> — сброс · <b>numpad 7/1</b> и <b>, / .</b> — поворот · <b>Enter</b> — рестарт · <b>P</b> — пауза';
+  }
+  if (dim === 3) return '3D: <b>←/→</b> по x · <b>↑/↓</b> по глубине (z) · <b>Q/A, W/S, E/D</b> — повороты вокруг x, y, z · <b>Shift</b> — мягкое падение · <b>Пробел</b> — сброс · <b>P</b> — пауза · <b>R</b> — рестарт';
+  return '2D: <b>стрелки</b> — сдвиг/мягкое падение · <b>Up / X</b> — поворот · <b>Пробел</b> — сброс · <b>P</b> — пауза · <b>R</b> — рестарт';
+}
+
+let game = null;   // Game (соло) или Versus (pvp)
 let last = 0;
 let raf = 0;
 let msgTimer = 0;
+let mode = 'solo';
 
 function newGame() {
   const s = menuSettings();
   saveSettings(s);
+  mode = s.mode;
   const w = s.dim === 3 ? 6 : 10, h = s.dim === 3 ? 12 : 20, d = s.dim === 3 ? DEPTH_3D : 1;
-  game = new Game({ size: s.size, dim: s.dim, width: w, height: h, depth: d, gravityMs: 750 });
-  fitBoardCanvas(boardEl, game.board);
-  const label = modeLabel(s.dim, s.mode);
-  if (label) { showMsg(msgEl, msgText, label); clearTimeout(msgTimer); msgTimer = setTimeout(() => showMsg(msgEl, msgText, ''), 3000); }
-  else showMsg(msgEl, msgText, '');
+  if (s.mode === 'pvp') {
+    game = new Versus({ size: s.size, dim: s.dim, width: w, height: h, depth: d, gravityMs: 750 });
+    wrap2.style.display = '';
+    hud2.style.display = '';
+  } else {
+    game = new Game({ size: s.size, dim: s.dim, width: w, height: h, depth: d, gravityMs: 750 });
+    wrap2.style.display = 'none';
+    hud2.style.display = 'none';
+  }
+  hint1.innerHTML = hintText(s.dim, s.mode);
+  hint2.innerHTML = s.mode === 'pvp' ? 'Игрок 2: ' + (s.dim === 3
+    ? '←/→ — x · ↑/↓ — глубина · numpad 8/2 и , / . — поворот y · numpad 7/1 и / — поворот x · numpad 0 — мягкое падение · Пробел — сброс'
+    : '←/→ — влево/вправо · ↓ — мягкое падение · ↑ — сброс · numpad 7/1 и , / . — поворот') : '';
+  showMsg(msgEl, msgText, '');
+  btnPause.textContent = 'Пауза (P)';
   render();
 }
 
 function render() {
   if (!game) return;
-  if (game.dim === 3) {
-    fitBoardCanvas3d(boardEl, game.board);
-    drawBoard3d(ctx, game.board, game.piece);
-    drawNext3d(nctx, game.next);
+  if (mode === 'pvp') {
+    const g1 = game.game(1), g2 = game.game(2);
+    if (g1.dim === 3) {
+      fitBoardCanvas3d(boardEl, g1.board);
+      fitBoardCanvas3d(board2El, g2.board);
+      drawBoard3d(ctx, g1.board, g1.piece);
+      drawBoard3d(ctx2, g2.board, g2.piece);
+      drawNext3d(nctx, g1.next);
+      drawNext3d(nctx2, g2.next);
+    } else {
+      fitBoardCanvas(boardEl, g1.board);
+      fitBoardCanvas(board2El, g2.board);
+      drawBoard(ctx, g1.board, g1.piece);
+      drawBoard(ctx2, g2.board, g2.piece);
+      drawNext(nctx, g1.next);
+      drawNext(nctx2, g2.next);
+    }
+    drawHud(elScore, elLevel, elLines, g1);
+    drawHud(elScore2, elLevel2, elLines2, g2);
+    if (game.winner !== null) showMsg(msgEl, msgText, `Победил игрок ${game.winner} (${g1.dim === 3 ? '3D' : '2D'}). Enter — заново.`);
+    else if (g1.paused) showMsg(msgEl, msgText, 'Пауза');
+    else showMsg(msgEl, msgText, '');
   } else {
-    fitBoardCanvas(boardEl, game.board);
-    drawBoard(ctx, game.board, game.piece);
-    drawNext(nctx, game.next);
+    const g = game;
+    if (g.dim === 3) {
+      fitBoardCanvas3d(boardEl, g.board);
+      drawBoard3d(ctx, g.board, g.piece);
+      drawNext3d(nctx, g.next);
+    } else {
+      fitBoardCanvas(boardEl, g.board);
+      drawBoard(ctx, g.board, g.piece);
+      drawNext(nctx, g.next);
+    }
+    drawHud(elScore, elLevel, elLines, g);
+    if (g.gameOver) showMsg(msgEl, msgText, `Игра окончена. Счёт: ${g.score}. R — заново.`);
+    else if (g.paused) showMsg(msgEl, msgText, 'Пауза');
+    else showMsg(msgEl, msgText, '');
   }
-  drawHud(elScore, elLevel, elLines, game);
-  if (game.over) showMsg(msgEl, msgText, `Игра окончена. Счёт: ${game.score}. R — заново.`);
 }
 
 function frame(now) {
   const dt = Math.min(100, now - last);
   last = now;
-  if (game && !game.over) game.tick(dt);
+  if (game) {
+    if (mode === 'pvp') { if (game.winner === null) game.tick(dt); }
+    else if (!game.over) game.tick(dt);
+  }
   render();
   raf = requestAnimationFrame(frame);
+}
+
+// --- Клавиатура -----------------------------------------------------------
+
+function pvpKeys(k, g1, g2) {
+  // Игрок 1 — WASD (движение), R/F (+T/G в 3D) повороты, Shift/Пробел падение.
+  if (k === 'a' || k === 'A') return g1.moveLeft();
+  if (k === 'd' || k === 'D') return g1.moveRight();
+  if (k === 's' || k === 'S') return g1.softDrop();
+  if (k === 'w' || k === 'W') return g1.hardDrop();
+  if (k === 'r' || k === 'R') return g1.rotate(g1.dim === 3 ? 'z' : undefined, 1);
+  if (k === 'f' || k === 'F') return g1.rotate(g1.dim === 3 ? 'z' : undefined, -1);
+  if (g1.dim === 3 && (k === 't' || k === 'T')) return g1.rotate3('x', 1);
+  if (g1.dim === 3 && (k === 'g' || k === 'G')) return g1.rotate3('x', -1);
+  if (k === 'Shift') return g1.softDrop();
+  if (k === ' ' || k === 'Spacebar') return g1.hardDrop();
+  // Игрок 2 — стрелки (движение), numpad и `,./` — повороты.
+  if (g2.dim === 3) {
+    if (k === 'ArrowLeft') return g2.moveLeft();
+    if (k === 'ArrowRight') return g2.moveRight();
+    if (k === 'ArrowUp') return g2.moveIn();
+    if (k === 'ArrowDown') return g2.moveOut();
+    if (k === '0' || k === 'Insert') return g2.softDrop(); // numpad 0
+  } else {
+    if (k === 'ArrowLeft') return g2.moveLeft();
+    if (k === 'ArrowRight') return g2.moveRight();
+    if (k === 'ArrowDown') return g2.softDrop();
+    if (k === 'ArrowUp') return g2.hardDrop();
+  }
+  if (k === 'Home' || k === '7' || k === ',') return g2.rotate(g2.dim === 3 ? 'y' : undefined, 1);
+  if (k === 'End' || k === '1' || k === '.') return g2.rotate(g2.dim === 3 ? 'y' : undefined, -1);
+  if (g2.dim === 3 && (k === 'PageUp' || k === '9' || k === '/')) return g2.rotate3('x', 1);
+  if (g2.dim === 3 && (k === 'PageDown' || k === '3' || k === 'Delete')) return g2.rotate3('x', -1);
+  return false;
 }
 
 function onKey(e) {
   if (!game) return;
   const k = e.key;
-  // только соло-управление; повторы не глотаем, но дефолт (скролл) глушим
-  const handled = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ', 'Spacebar', 'x', 'X', 'p', 'P', 'r', 'R', 'q', 'Q', 'a', 'A', 'w', 'W', 'e', 'E', 'd', 'D', 'Shift'].includes(k);
+  const handled = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ', 'Spacebar', 'p', 'P', 'r', 'R', 'Enter', 'PageUp', 'PageDown', '9', '3',
+    'a', 'A', 'd', 'D', 's', 'S', 'w', 'W', 'f', 'F', 't', 'T', 'g', 'G', 'Shift',
+    '0', '1', '7', ',', '.', '/', 'Home', 'End', 'Insert', 'Delete'].includes(k);
   if (!handled) return;
   e.preventDefault();
-  if (game.over && k !== 'r' && k !== 'R') return;
-  if (k === 'r' || k === 'R') { newGame(); return; }
-  if (k === 'p' || k === 'P') { togglePause(); return; }
-  if (game.paused) return; // в паузе только P/R
-  if (game.dim === 3) {
-    // 3D-управление: стрелки влево/вправо — по x, вверх/вниз — по z (глубина);
-    // Q/A — ось x, W/S — ось y, E/D — ось z (dir ±1); Shift — мягкое падение.
-    if (k === 'ArrowLeft') game.moveLeft();
-    else if (k === 'ArrowRight') game.moveRight();
-    else if (k === 'ArrowUp') game.moveIn();
-    else if (k === 'ArrowDown') game.moveOut();
-    else if (k === 'Shift') game.softDrop();
-    else if (k === 'q' || k === 'Q') game.rotate3('x', 1);
-    else if (k === 'a' || k === 'A') game.rotate3('x', -1);
-    else if (k === 'w' || k === 'W') game.rotate3('y', 1);
-    else if (k === 's' || k === 'S') game.rotate3('y', -1);
-    else if (k === 'e' || k === 'E') game.rotate3('z', 1);
-    else if (k === 'd' || k === 'D') game.rotate3('z', -1);
-    else if (k === ' ' || k === 'Spacebar') game.hardDrop();
+  if (mode === 'pvp') {
+    if (k === 'p' || k === 'P') { const p = game.pause(); btnPause.textContent = p ? 'Продолжить (P)' : 'Пауза (P)'; return; }
+    if (k === 'Enter') { newGame(); return; }
+    if (game.winner !== null) return; // после победы — только рестарт
+    if (game.players[0].paused) return; // в паузе только P/Enter/R
+    pvpKeys(k, game.game(1), game.game(2));
   } else {
-    if (k === 'ArrowLeft') game.moveLeft();
-    else if (k === 'ArrowRight') game.moveRight();
-    else if (k === 'ArrowDown') game.softDrop();
-    else if (k === 'ArrowUp' || k === 'x' || k === 'X') game.rotate();
-    else if (k === ' ' || k === 'Spacebar') game.hardDrop();
+    if (game.gameOver && k !== 'r' && k !== 'R' && k !== 'Enter') return;
+    if (k === 'r' || k === 'R' || k === 'Enter') { newGame(); return; }
+    if (k === 'p' || k === 'P') { togglePause(); return; }
+    if (game.paused) return; // в паузе только P/R/Enter
+    if (game.dim === 3) {
+      if (k === 'ArrowLeft') game.moveLeft();
+      else if (k === 'ArrowRight') game.moveRight();
+      else if (k === 'ArrowUp') game.moveIn();
+      else if (k === 'ArrowDown') game.moveOut();
+      else if (k === 'Shift') game.softDrop();
+      else if (k === 'q' || k === 'Q') game.rotate3('x', 1);
+      else if (k === 'a' || k === 'A') game.rotate3('x', -1);
+      else if (k === 'w' || k === 'W') game.rotate3('y', 1);
+      else if (k === 's' || k === 'S') game.rotate3('y', -1);
+      else if (k === 'e' || k === 'E') game.rotate3('z', 1);
+      else if (k === 'd' || k === 'D') game.rotate3('z', -1);
+      else if (k === ' ' || k === 'Spacebar') game.hardDrop();
+    } else {
+      if (k === 'ArrowLeft') game.moveLeft();
+      else if (k === 'ArrowRight') game.moveRight();
+      else if (k === 'ArrowDown') game.softDrop();
+      else if (k === 'ArrowUp' || k === 'x' || k === 'X') game.rotate();
+      else if (k === ' ' || k === 'Spacebar') game.hardDrop();
+    }
   }
 }
 
 function togglePause() {
-  if (!game || game.over) return;
+  if (!game || game.gameOver) return;
   game.pause();
   showMsg(msgEl, msgText, game.paused ? 'Пауза' : '');
   btnPause.textContent = game.paused ? 'Продолжить (P)' : 'Пауза (P)';
@@ -138,7 +237,10 @@ btnPause.addEventListener('click', togglePause);
   saveSettings(menuSettings());
   newGame(); // переключатель 2D↔3D сразу запускает игру в выбранном режиме
 }));
-[modeSolo, modePvp].forEach((el) => el.addEventListener('change', () => saveSettings(menuSettings())));
+[modeSolo, modePvp].forEach((el) => el.addEventListener('change', () => {
+  saveSettings(menuSettings());
+  newGame(); // переключатель соло↔pvp сразу запускает игру в выбранном режиме
+}));
 sizeSel.addEventListener('change', () => saveSettings(menuSettings()));
 
 applySettingsToMenu(readSettings());

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>agent-tetris — полимино 2D/3D, соло</title>
+<title>agent-tetris — полимино 2D/3D, соло и PvP</title>
 <style>
   :root { color-scheme: dark; }
   body { margin: 0; font-family: system-ui, sans-serif; background: #10141c; color: #d7dce6; }
@@ -13,15 +13,18 @@
   label { font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
   select, button { font: inherit; background: #1c2532; color: inherit; border: 1px solid #3a4a5e; border-radius: 6px; padding: 5px 10px; }
   button:hover { background: #263345; }
-  #stage { display: flex; gap: 16px; padding: 14px; align-items: flex-start; }
+  #stage { display: flex; gap: 16px; padding: 14px; align-items: flex-start; flex-wrap: wrap; }
   .wrap { background: #161d28; border: 1px solid #263040; border-radius: 8px; padding: 8px; }
+  #stage.pvp { gap: 24px; }
   #hud { font-size: 14px; line-height: 1.5; min-width: 130px; }
   #hud .big { font-size: 22px; font-weight: 700; }
+  #hud.p2 { border-left: 2px solid #3a4a5e; padding-left: 14px; }
   #msg { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(8,12,18,.75); font-size: 18px; text-align: center; padding: 24px; }
   #msg.show { display: flex; }
   #msg div { background: #1c2634; border: 1px solid #3a4a5e; border-radius: 10px; padding: 22px 34px; }
   kbd { background: #233042; border: 1px solid #3a4a5e; border-radius: 4px; padding: 1px 6px; font-size: 12px; }
   .hint { font-size: 12px; color: #8fa0b4; margin-top: 6px; }
+  .hint b { color: #c9d2e0; }
 </style>
 </head>
 <body>
@@ -36,22 +39,31 @@
     <label><input type="radio" name="dim" value="2" id="dim2"> 2D</label>
     <label><input type="radio" name="dim" value="3" id="dim3"> 3D</label>
     <label><input type="radio" name="mode" value="solo" id="modeSolo"> соло</label>
-    <label><input type="radio" name="mode" value="pvp" id="modePvp"> PvP (заглушка)</label>
+    <label><input type="radio" name="mode" value="pvp" id="modePvp"> PvP — два стакана</label>
     <button id="btnNew">Новая игра</button>
     <button id="btnPause">Пауза (P)</button>
   </div>
 </header>
 <div id="stage">
-  <div class="wrap">
+  <div class="wrap" id="wrap1">
     <canvas id="board" width="260" height="500"></canvas>
-    <div class="hint">2D: стрелки — сдвиг/мягкое падение · Up / X — поворот · Пробел — сброс · P — пауза · R — рестарт</div>
-    <div class="hint">3D: ←/→ по x · ↑/↓ по глубине (z) · Q/A, W/S, E/D — повороты вокруг x, y, z · Shift — мягкое падение · Пробел — сброс</div>
+    <div class="hint" id="hint1"></div>
+    <div id="hud">
+      <div>Игрок 1 · счёт <span class="big" id="score">0</span></div>
+      <div>Уровень <span id="level">1</span> · линии <span id="lines">0</span></div>
+      <div class="hint">Следующая фигура:</div>
+      <div class="wrap"><canvas id="next" width="120" height="120"></canvas></div>
+    </div>
   </div>
-  <div id="hud">
-    <div>Счёт <span class="big" id="score">0</span></div>
-    <div>Уровень <span id="level">1</span> · линии <span id="lines">0</span></div>
-    <div class="hint">Следующая фигура:</div>
-    <div class="wrap"><canvas id="next" width="120" height="120"></canvas></div>
+  <div class="wrap" id="wrap2" style="display:none">
+    <canvas id="board2" width="260" height="500"></canvas>
+    <div class="hint" id="hint2"></div>
+    <div id="hud2" class="hud p2" style="display:none">
+      <div>Игрок 2 · счёт <span class="big" id="score2">0</span></div>
+      <div>Уровень <span id="level2">1</span> · линии <span id="lines2">0</span></div>
+      <div class="hint">Следующая фигура:</div>
+      <div class="wrap"><canvas id="next2" width="120" height="120"></canvas></div>
+    </div>
   </div>
 </div>
 <div id="msg"><div id="msgText"></div></div>
