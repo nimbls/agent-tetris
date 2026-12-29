@@ -2,11 +2,42 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>agent-tetris — полимино 2D/3D, соло и PvP</title>
 <style>
   :root { color-scheme: dark; }
-  body { margin: 0; font-family: system-ui, sans-serif; background: #10141c; color: #d7dce6; }
+  html, body { margin: 0; padding: 0; }
+  body { font-family: system-ui, sans-serif; background: #10141c; color: #d7dce6; min-height: 100vh; }
+  /* Мобильная раскладка (spec: 390×844 и до 360 по ширине — без прокрутки) */
+  @media (max-width: 480px) {
+    html, body { height: 100%; overflow: hidden; }
+    body { display: flex; flex-direction: column; }
+    header { flex: none; padding: 6px 10px; gap: 8px; }
+    header h1 { font-size: 14px; margin: 0 6px 0 0; }
+    .controls { flex-wrap: nowrap; gap: 6px; }
+    .controls label { font-size: 11px; gap: 4px; }
+    .controls select, .controls button { font-size: 12px; padding: 4px 6px; min-width: 44px; min-height: 44px; }
+    #stage { flex: 1 1 auto; display: flex; gap: 8px; padding: 6px; align-items: flex-start; min-height: 0; }
+    .wrap { flex: 1 1 auto; min-width: 0; padding: 4px; }
+    #hud { font-size: 12px; line-height: 1.4; min-width: 96px; }
+    #hud .big { font-size: 18px; }
+    #msg { position: fixed; inset: 0; }
+    /* Компактное меню: настройки (размер/режим) сворачиваются под кнопку */
+    .controls.collapsed .ctl-extra { display: none; }
+  }
+  /* Экранные кнопки — только на тач-устройствах (pointer: coarse) */
+  #touchBtns { display: none; flex-wrap: wrap; gap: 6px; padding: 6px 10px; }
+  #touchBtns .t-btn { min-width: 44px; min-height: 44px; font-size: 18px; padding: 0 8px; }
+  @media (pointer: coarse) {
+    #touchBtns { display: flex; }
+  }
+  /* Локальный PvP «два стакана на одной клавиатуре» — только на ПК */
+  @media (pointer: coarse) {
+    #modePvp-wrap { display: none; }
+  }
+  @media (pointer: fine) {
+    #touchBtns { display: none; }
+  }
   header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 10px 14px; border-bottom: 1px solid #263040; }
   header h1 { font-size: 16px; margin: 0 8px 0 0; }
   .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
@@ -30,23 +61,32 @@
 <body>
 <header>
   <h1>agent-tetris</h1>
-  <div class="controls">
-    <label>Размер: <select id="sizeSel">
+  <div class="controls" id="controls">
+    <label class="ctl-extra">Размер: <select id="sizeSel">
       <option value="4">4 — тетрис</option>
       <option value="5">5 — пентис</option>
       <option value="6">6 — гексис</option>
     </select></label>
-    <label><input type="radio" name="dim" value="2" id="dim2"> 2D</label>
-    <label><input type="radio" name="dim" value="3" id="dim3"> 3D</label>
-    <label><input type="radio" name="mode" value="solo" id="modeSolo"> соло</label>
-    <label><input type="radio" name="mode" value="pvp" id="modePvp"> PvP — два стакана</label>
+    <label class="ctl-extra"><input type="radio" name="dim" value="2" id="dim2"> 2D</label>
+    <label class="ctl-extra"><input type="radio" name="dim" value="3" id="dim3"> 3D</label>
+    <label class="ctl-extra" id="modePvp-wrap"><input type="radio" name="mode" value="pvp" id="modePvp"> PvP — два стакана</label>
+    <label class="ctl-extra"><input type="radio" name="mode" value="solo" id="modeSolo"> соло</label>
     <button id="btnNew">Новая игра</button>
     <button id="btnPause">Пауза (P)</button>
+    <button id="btnMenu" class="ctl-extra" style="display:none" title="Меню (настройки)">⋯</button>
   </div>
 </header>
 <div id="stage">
   <div class="wrap" id="wrap1">
     <canvas id="board" width="260" height="500"></canvas>
+    <div id="touchBtns">
+      <button class="t-btn" data-cmd="left" aria-label="Влево">←</button>
+      <button class="t-btn" data-cmd="right" aria-label="Вправо">→</button>
+      <button class="t-btn" data-cmd="soft" aria-label="Мягкое падение">↓</button>
+      <button class="t-btn" data-cmd="rotate" aria-label="Поворот">⟳</button>
+      <button class="t-btn" data-cmd="hard" aria-label="Сброс">⤓</button>
+      <button class="t-btn" data-cmd="pause" aria-label="Пауза">⏸</button>
+    </div>
     <div class="hint" id="hint1"></div>
     <div id="hud">
       <div>Игрок 1 · счёт <span class="big" id="score">0</span></div>
@@ -67,6 +107,7 @@
   </div>
 </div>
 <div id="msg"><div id="msgText"></div></div>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

@@ -7,6 +7,8 @@ import { Game } from './game.js';
 import { Versus } from './versus.js';
 import { fitBoardCanvas, drawBoard, drawNext, drawHud, showMsg } from './render2d.js';
 import { fitBoardCanvas3d, drawBoard3d, drawNext3d } from './render3d.js';
+import { bootstrapTelegram, hideBackButton, showBackButton, onBack, isTelegram } from './telegram.js';
+import { recognizeGestures } from './touch.js';
 
 const $ = (id) => document.getElementById(id);
 const boardEl = $('board'), nextEl = $('next'), ctx = boardEl.getContext('2d'), nctx = nextEl.getContext('2d');
@@ -70,6 +72,95 @@ let last = 0;
 let raf = 0;
 let msgTimer = 0;
 let mode = 'solo';
+
+// --- Telegram-обвязка и тач (лист 1) ---------------------------------------
+
+// Показывать экранные кнопки и компактное меню — только на тач (pointer: coarse).
+function isTouchDevice() {
+  return typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+}
+
+// BackButton: во время игры — пауза и выход в меню; в меню скрыт.
+function backToMenu() {
+  if (!game) return;
+  game = null;
+  wrap2.style.display = 'none';
+  hud2.style.display = 'none';
+  showMsg(msgEl, msgText, '');
+  btnPause.textContent = 'Пауза (P)';
+  hideBackButton();
+  render();
+}
+
+function setupBackButton() {
+  if (!isTelegram()) { hideBackButton(); return; }
+  if (game && mode !== 'pvp') {
+    showBackButton();
+    onBack(() => {
+      if (!game) return;
+      if (game.paused || (game.players && game.players[0].paused)) { backToMenu(); return; }
+      // Пауза через общий путь (Game.pause / Versus.pause).
+      const p = game.pause ? game.pause() : (game.players ? game.players[0].pause() : false);
+      btnPause.textContent = p ? 'Продолжить (P)' : 'Пауза (P)';
+      if (p) showMsg(msgEl, msgText, 'Пауза');
+      else showMsg(msgEl, msgText, '');
+    });
+  } else {
+    hideBackButton();
+  }
+}
+
+// Тач-жесты на стакане: последовательность pointerdown/pointermove/pointerup
+// → команды игры (rotate/left/right/soft/hard). Экранные кнопки — те же команды.
+function wireTouch() {
+  const board = boardEl;
+  if (!board || typeof board.addEventListener !== 'function') return;
+  let seq = [];
+  const push = (ev) => {
+    if (!ev) return;
+    const t = ev.timeStamp || (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    seq.push({ x: ev.clientX, y: ev.clientY, t, type: ev.type });
+    if (ev.type === 'pointerup' || ev.type === 'pointercancel') {
+      const cmds = recognizeGestures(seq, { cellPx: 25 });
+      for (const cmd of cmds) applyTouchCmd(cmd);
+      seq = [];
+    }
+  };
+  board.addEventListener('pointerdown', push, { passive: true });
+  board.addEventListener('pointermove', push, { passive: true });
+  board.addEventListener('pointerup', push, { passive: true });
+  board.addEventListener('pointercancel', push, { passive: true });
+
+  const btns = $('touchBtns');
+  if (btns) {
+    btns.addEventListener('click', (ev) => {
+      const cmd = ev.target && ev.target.dataset && ev.target.dataset.cmd;
+      if (cmd) applyTouchCmd(cmd);
+    });
+  }
+  // Кнопка сворачивания меню (настройки) на тач.
+  const btnMenu = $('btnMenu');
+  if (btnMenu) {
+    btnMenu.style.display = isTouchDevice() ? '' : 'none';
+    btnMenu.addEventListener('click', () => {
+      const c = $('controls');
+      if (c) c.classList.toggle('collapsed');
+    });
+  }
+}
+
+function applyTouchCmd(cmd) {
+  if (!game) return;
+  if (cmd === 'pause') { togglePause(); return; }
+  if (mode === 'pvp') return; // локальный ПвП — только клавиатура (ПК)
+  const g = game;
+  if (g.over || g.paused) return;
+  if (cmd === 'rotate') g.rotate();
+  else if (cmd === 'left') g.moveLeft();
+  else if (cmd === 'right') g.moveRight();
+  else if (cmd === 'soft') g.softDrop();
+  else if (cmd === 'hard') g.hardDrop();
+}
 
 function newGame() {
   const s = menuSettings();
@@ -245,5 +336,9 @@ sizeSel.addEventListener('change', () => saveSettings(menuSettings()));
 
 applySettingsToMenu(readSettings());
 newGame();
+bootstrapTelegram();   // ready/expand/disableVerticalSwipes, тема, safe area
+wireTouch();           // жесты на стакане + экранные кнопки + меню
+if ($('touchBtns')) $('touchBtns').style.display = isTouchDevice() ? '' : 'none';
+setupBackButton();     // в меню BackButton скрыт
 last = performance.now();
 raf = requestAnimationFrame(frame);
