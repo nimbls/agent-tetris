@@ -34,6 +34,11 @@ export class Game {
     this.spawn();
   }
 
+  // gameOver — флаг окончания игры (алиас для this.over по требованию API).
+  get gameOver() {
+    return this.over;
+  }
+
   // Следующая фигура: взять this.next, сгенерировать новую next.
   spawn() {
     const cells = this.next;
