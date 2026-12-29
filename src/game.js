@@ -19,7 +19,7 @@ export class Game {
     const o = { ...DEFAULTS, ...opts };
     this.size = o.size;
     this.dim = o.dim;
-    const d = o.dim === 3 ? Math.max(1, o.depth) : 1;
+    const d = o.dim === 3 ? Math.max(1, o.depth ?? 4, o.size) : 1;
     this.board = new Board(o.width, o.height, d);
     this.rng = o.rng;
     this.nextProvider = o.nextProvider || null; // общий источник фигур (PvP: один поток на двоих)
@@ -143,6 +143,16 @@ export class Game {
     const ax = axis === undefined ? (this.dim === 3 ? 'y' : 1) : axis;
     const d = dir === undefined ? 1 : dir;
     const out = rotatePiece(this.piece, ax, d, this.board);
+    // Поворот отменён (все варианты wall-kick ведут в пересечение) либо
+    // тривиален (позиция не изменилась): состояние не менялось — сообщаем false.
+    const same =
+      out.cells.length === this.piece.cells.length &&
+      out.cells.every((c, i) => {
+        const p = this.piece.cells[i];
+        return c[0] === p[0] && c[1] === p[1] && (c[2] ?? 0) === (p[2] ?? 0);
+      }) &&
+      out.x === this.piece.x && out.y === this.piece.y && (out.z || 0) === (this.piece.z || 0);
+    if (same) return false;
     if (this.board.collides(out)) return false;
     this.piece = out;
     return true;
