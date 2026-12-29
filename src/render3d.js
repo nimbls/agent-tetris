@@ -3,7 +3,8 @@
 // Куб рисуется тремя видимыми гранями, цвет грани — по освещению (iso.js).
 // Порядок отрисовки — painter's algorithm: дальние кубы раньше ближних.
 
-import { project, compareDepth, faceColor, ISO_CELL, ISO_COS, ISO_SIN } from './iso.js';
+import { project, projectView, compareDepth, faceColor, ISO_CELL, ISO_COS, ISO_SIN } from './iso.js';
+import { compareDepth as compareDepthView } from './camera.js';
 import { hardDropDistance } from './board.js';
 
 const PAD = 8;
@@ -31,17 +32,18 @@ export function fitBoardCanvas3d(canvas, board, cell = ISO_CELL) {
   canvas.height = Math.ceil((board.w + board.d) * cell * ISO_SIN + board.h * cell) + PAD * 2 + 4;
 }
 
-// Углы куба (x,y,z — абсолютные координаты клетки, cell — размер клетки).
-function corners(x, y, z, cell) {
+// Углы куба (x,y,z — абсолютные координаты клетки, cell — размер клетки,
+// view — вид камеры 0…3).
+function corners(x, y, z, cell, view) {
   return {
-    tl: project(x, y, z, cell),        // (x, z)
-    tr: project(x + 1, y, z, cell),    // (x+1, z)
-    bl: project(x, y, z + 1, cell),    // (x, z+1)
-    br: project(x + 1, y, z + 1, cell),
-    tlb: project(x, y + 1, z, cell),
-    trb: project(x + 1, y + 1, z, cell),
-    blb: project(x, y + 1, z + 1, cell),
-    brb: project(x + 1, y + 1, z + 1, cell),
+    tl: projectView(x, y, z, cell, view),        // (x, z)
+    tr: projectView(x + 1, y, z, cell, view),    // (x+1, z)
+    bl: projectView(x, y, z + 1, cell, view),    // (x, z+1)
+    br: projectView(x + 1, y, z + 1, cell, view),
+    tlb: projectView(x, y + 1, z, cell, view),
+    trb: projectView(x + 1, y + 1, z, cell, view),
+    blb: projectView(x, y + 1, z + 1, cell, view),
+    brb: projectView(x + 1, y + 1, z + 1, cell, view),
   };
 }
 
@@ -52,8 +54,9 @@ function path(ctx, pts) {
 }
 
 // Куб с тремя гранями и цветом по освещению. fill=false — только контур.
-function drawCube(ctx, x, y, z, cell, rgb, ox, oy, opts = {}) {
-  const c = corners(x, y, z, cell);
+// view — вид камеры (0…3): углы куба считаются через projectView.
+function drawCube(ctx, x, y, z, cell, rgb, ox, oy, opts = {}, view = 0) {
+  const c = corners(x, y, z, cell, view);
   const shift = (p) => ({ x: p.x + ox, y: p.y + oy });
   const faces = [
     ['top', [c.tl, c.tr, c.br, c.bl]],
@@ -78,9 +81,9 @@ function drawCube(ctx, x, y, z, cell, rgb, ox, oy, opts = {}) {
 }
 
 // Каркас стакана: дно (сетка) + две задние стенки (линии).
-function drawWell(ctx, board, ox, oy, cell) {
+function drawWell(ctx, board, ox, oy, cell, view) {
   const { w, h, d } = board;
-  const p = (x, y, z) => shift(project(x, y, z, cell), ox, oy);
+  const p = (x, y, z) => shift(projectView(x, y, z, cell, view), ox, oy);
   ctx.strokeStyle = COL.well;
   ctx.lineWidth = 1;
   // дно: линии вдоль x (по z) и вдоль z (по x) на y = h
@@ -124,7 +127,7 @@ function drawWell(ctx, board, ox, oy, cell) {
 const shift = (pt, ox, oy) => ({ x: pt.x + ox, y: pt.y + oy });
 
 // «Тень» (призрак) фигуры на дне: спуск по y до упора, бледные грани.
-function drawGhost(ctx, board, piece, ox, oy, cell) {
+function drawGhost(ctx, board, piece, ox, oy, cell, view) {
   if (!piece) return;
   const dist = hardDropDistance(board, piece);
   if (dist <= 0) return;
@@ -132,12 +135,13 @@ function drawGhost(ctx, board, piece, ox, oy, cell) {
   const abs = board.pieceCells(ghost);
   ctx.save();
   ctx.globalAlpha = 0.45;
-  for (const c of abs) drawCube(ctx, c[0], c[1], c[2], cell, COL.ghost, ox, oy, { fill: true, stroke: false });
+  for (const c of abs) drawCube(ctx, c[0], c[1], c[2], cell, COL.ghost, ox, oy, { fill: true, stroke: false }, view);
   ctx.restore();
 }
 
-// Все кубы (зафиксированные + текущая фигура), отсортированные painter's.
-function drawCubes(ctx, board, piece, ox, oy, cell) {
+// Все кубы (зафиксированные + текущая фигура), отсортированные painter's
+// с учётом вида камеры: дальние по каноническим экранным осям — раньше.
+function drawCubes(ctx, board, piece, ox, oy, cell, view) {
   const cubes = [];
   for (const k of board.cells) {
     const p = k.split(',');
@@ -150,39 +154,41 @@ function drawCubes(ctx, board, piece, ox, oy, cell) {
       pieceKeys.add(`${c[0]},${c[1]},${c[2]}`);
     }
   }
-  cubes.sort(compareDepth);
+  cubes.sort((a, b) => compareDepthView(a, b, view));
   for (const c of cubes) {
-    drawCube(ctx, c[0], c[1], c[2], cell, pieceKeys.has(`${c[0]},${c[1]},${c[2]}`) ? COL.piece : COL.locked, ox, oy, { fill: true });
+    drawCube(ctx, c[0], c[1], c[2], cell, pieceKeys.has(`${c[0]},${c[1]},${c[2]}`) ? COL.piece : COL.locked, ox, oy, { fill: true }, view);
   }
 }
 
 export function drawBoard3d(ctx, board, piece, opts = {}) {
   const cell = opts.cell || ISO_CELL;
+  const view = opts.view || 0;
   const ox = opts.ox !== undefined ? opts.ox : origin3d(board, cell).x;
   const oy = opts.oy !== undefined ? opts.oy : origin3d(board, cell).y;
   ctx.fillStyle = COL.bg;
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-  drawWell(ctx, board, ox, oy, cell);
-  drawGhost(ctx, board, piece, ox, oy, cell);
-  drawCubes(ctx, board, piece, ox, oy, cell);
+  drawWell(ctx, board, ox, oy, cell, view);
+  drawGhost(ctx, board, piece, ox, oy, cell, view);
+  drawCubes(ctx, board, piece, ox, oy, cell, view);
 }
 
 export function drawNext3d(ctx, next, opts = {}) {
   const cell = opts.cell || 14;
+  const view = opts.view || 0;
   ctx.fillStyle = COL.bg;
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   if (!next || !next.length) return;
   // границы проекции фигуры — центрируем в канвасе
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const c of next) {
-    for (const p of [project(c[0], c[1], c[2], cell), project(c[0] + 1, c[1] + 1, c[2] + 1, cell)]) {
+    for (const p of [projectView(c[0], c[1], c[2], cell, view), projectView(c[0] + 1, c[1] + 1, c[2] + 1, cell, view)]) {
       minX = Math.min(minX, p.x); minY = Math.min(minY, p.y);
       maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y);
     }
   }
   const ox = Math.floor((ctx.canvas.width - (maxX - minX)) / 2 - minX);
   const oy = Math.floor((ctx.canvas.height - (maxY - minY)) / 2 - minY);
-  for (const c of next) drawCube(ctx, c[0], c[1], c[2], cell, COL.next, ox, oy, { fill: true, stroke: 'rgba(0,0,0,.3)' });
+  for (const c of next) drawCube(ctx, c[0], c[1], c[2], cell, COL.next, ox, oy, { fill: true, stroke: 'rgba(0,0,0,.3)' }, view);
 }
 
 export function drawHud3d(elScore, elLevel, elLines, game) {
