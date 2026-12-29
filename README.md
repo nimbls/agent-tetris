@@ -36,3 +36,12 @@ npm test   # то же, что node --test
 ```
 
 Тесты — `test/*.test.js` на встроенном `node:test`, без зависимостей. CI запускает `npm test` на каждый PR в `main`.
+
+## Telegram Mini App и выкладка
+
+Требования к Mini App, сетевому ПвП и приёмке — `docs/spec.md`, решения — `docs/decisions/`.
+Выкладка — только ручным запуском workflow `deploy` (`worker` — Cloudflare Worker ПвП
+из `worker/`, `pages` — клиент на `https://nimbls.github.io/agent-tetris/`, `all` — оба).
+
+Разовая настройка: Settings → Pages → Source «GitHub Actions»; секреты репозитория
+`CLOUDFLARE_API_TOKEN` (токен с правом Workers Scripts: Edit) и `CLOUDFLARE_ACCOUNT_ID`. Выкладываются только запуски с `main`.

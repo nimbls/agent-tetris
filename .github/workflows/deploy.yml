@@ -1,0 +1,65 @@
+# Выкладка: только ручной запуск (Actions → deploy → Run workflow).
+# worker — Cloudflare Worker ПвП (worker/), pages — клиент на GitHub Pages.
+# Выкладываются только запуски с main; с других веток — лишь test.
+# Файлы .github/workflows/ меняет только оператор (docs/spec.md).
+name: deploy
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Что выкладывать
+        type: choice
+        options: [all, worker, pages]
+        default: all
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+      - run: npm test
+
+  worker:
+    if: github.ref == 'refs/heads/main' && (inputs.target == 'all' || inputs.target == 'worker')
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: worker
+          command: deploy
+
+  pages:
+    if: github.ref == 'refs/heads/main' && (inputs.target == 'all' || inputs.target == 'pages')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      # Статика клиента: index.html, src/ и assets/ (если есть); без test/, worker/, docs/.
+      - name: Собрать статику
+        run: |
+          mkdir _site
+          cp -r index.html src _site/
+          if [ -d assets ]; then cp -r assets _site/; fi
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site/
+      - id: deployment
+        uses: actions/deploy-pages@v5
