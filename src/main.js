@@ -134,7 +134,11 @@ function togglePause() {
 document.addEventListener('keydown', onKey);
 btnNew.addEventListener('click', newGame);
 btnPause.addEventListener('click', togglePause);
-[dim2, dim3, modeSolo, modePvp].forEach((el) => el.addEventListener('change', () => saveSettings(menuSettings())));
+[dim2, dim3].forEach((el) => el.addEventListener('change', () => {
+  saveSettings(menuSettings());
+  newGame(); // переключатель 2D↔3D сразу запускает игру в выбранном режиме
+}));
+[modeSolo, modePvp].forEach((el) => el.addEventListener('change', () => saveSettings(menuSettings())));
 sizeSel.addEventListener('change', () => saveSettings(menuSettings()));
 
 applySettingsToMenu(readSettings());
