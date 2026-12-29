@@ -1,5 +1,6 @@
 # Выкладка: только ручной запуск (Actions → deploy → Run workflow).
 # worker — Cloudflare Worker ПвП (worker/), pages — клиент на GitHub Pages.
+# Выкладываются только запуски с main; с других веток — лишь test.
 # Файлы .github/workflows/ меняет только оператор (docs/spec.md).
 name: deploy
 on:
@@ -26,7 +27,7 @@ jobs:
       - run: npm test
 
   worker:
-    if: inputs.target == 'all' || inputs.target == 'worker'
+    if: github.ref == 'refs/heads/main' && (inputs.target == 'all' || inputs.target == 'worker')
     needs: test
     runs-on: ubuntu-latest
     steps:
@@ -39,7 +40,7 @@ jobs:
           command: deploy
 
   pages:
-    if: inputs.target == 'all' || inputs.target == 'pages'
+    if: github.ref == 'refs/heads/main' && (inputs.target == 'all' || inputs.target == 'pages')
     needs: test
     runs-on: ubuntu-latest
     permissions:
