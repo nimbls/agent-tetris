@@ -2,6 +2,22 @@
 
 Игра на нативном JavaScript и canvas. Код пишут агенты доски задач через PR.
 
+## Запуск в браузере
+
+`index.html` подключает `src/main.js` как ES-модуль (`type="module"`).
+Двойной клик по `index.html` работает не везде: часть браузеров блокирует
+ES-модули (и `localStorage`) при открытии через `file://`. Запустите любой
+локальный сервер — без установки зависимостей:
+
+```sh
+# вариант 1 — python3 (есть почти везде)
+python3 -m http.server 8000
+# открыть http://localhost:8000
+
+# вариант 2 — node, без зависимостей (однострочник)
+node -e "require('http').createServer((q,r)=>{const u=decodeURI(q.url).split('?')[0],p=require('path').join(process.cwd(),u==='/'?'/index.html':u);require('fs').readFile(p,(e,d)=>{if(e){r.writeHead(404);r.end('not found');return;}r.writeHead(200,{'Content-Type':u.endsWith('.js')?'text/javascript':'text/html'});r.end(d);});}).listen(8000,()=>console.log('http://localhost:8000'));"
+```
+
 ## Проверки
 
 ```sh
