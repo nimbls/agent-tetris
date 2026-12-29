@@ -40,6 +40,12 @@
   /* Экранные кнопки — только на тач-устройствах (pointer: coarse) */
   #touchBtns { display: none; flex-wrap: wrap; gap: 6px; padding: 6px 10px; }
   #touchBtns .t-btn { min-width: 44px; min-height: 44px; font-size: 18px; padding: 0 8px; }
+  #touchBtns .t-ico { display: block; width: 24px; height: 24px; margin: 1px auto 0; }
+  /* Лист 3: состав кнопок зависит от размерности (2D/3D). data-dim у кнопок:
+     2 — только 2D (⟳ поворот фигуры), 3 — только 3D (6 стрелок поворота,
+     сдвиг по глубине ⤊/⤋, ⟲/⟳ поворот камеры). Без data-dim — в обоих. */
+  #touchBtns[data-dim="2"] [data-dim="3"] { display: none; }
+  #touchBtns[data-dim="3"] [data-dim="2"] { display: none; }
   @media (pointer: coarse) {
     #touchBtns { display: flex; }
   }
@@ -101,10 +107,20 @@
     <div id="touchBtns">
       <button class="t-btn" data-cmd="left" aria-label="Влево">←</button>
       <button class="t-btn" data-cmd="right" aria-label="Вправо">→</button>
+      <button class="t-btn" data-cmd="in" data-dim="3" aria-label="К себе (глубина)">⤊</button>
+      <button class="t-btn" data-cmd="out" data-dim="3" aria-label="От себя (глубина)">⤋</button>
+      <button class="t-btn" data-cmd="rot:x:1" data-dim="3" aria-label="Поворот x по часовой"><canvas class="t-ico" width="24" height="24"></canvas></button>
+      <button class="t-btn" data-cmd="rot:x:-1" data-dim="3" aria-label="Поворот x против часовой"><canvas class="t-ico" width="24" height="24"></canvas></button>
+      <button class="t-btn" data-cmd="rot:y:1" data-dim="3" aria-label="Поворот y по часовой"><canvas class="t-ico" width="24" height="24"></canvas></button>
+      <button class="t-btn" data-cmd="rot:y:-1" data-dim="3" aria-label="Поворот y против часовой"><canvas class="t-ico" width="24" height="24"></canvas></button>
+      <button class="t-btn" data-cmd="rot:z:1" data-dim="3" aria-label="Поворот z по часовой"><canvas class="t-ico" width="24" height="24"></canvas></button>
+      <button class="t-btn" data-cmd="rot:z:-1" data-dim="3" aria-label="Поворот z против часовой"><canvas class="t-ico" width="24" height="24"></canvas></button>
       <button class="t-btn" data-cmd="soft" aria-label="Мягкое падение">↓</button>
-      <button class="t-btn" data-cmd="rotate" aria-label="Поворот">⟳</button>
       <button class="t-btn" data-cmd="hard" aria-label="Сброс">⤓</button>
+      <button class="t-btn" data-cmd="rotate" data-dim="2" aria-label="Поворот">⟳</button>
       <button class="t-btn" data-cmd="pause" aria-label="Пауза">⏸</button>
+      <button class="t-btn" data-cmd="cam:-1" data-dim="3" aria-label="Вид против часовой">⟲</button>
+      <button class="t-btn" data-cmd="cam:1" data-dim="3" aria-label="Вид по часовой">⟳</button>
     </div>
     <div class="hint" id="hint1"></div>
     <div id="hud">

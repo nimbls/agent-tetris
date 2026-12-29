@@ -1,0 +1,194 @@
+// Круговые стрелки поворота вокруг экранных осей (лист 3).
+// Чистая часть (геометрия и попадание точки в стрелку) — без DOM и canvas,
+// тестируется (test/arrows.test.js). Отрисовка — функции с ctx ниже: рисунок
+// один и для 3D-рендера (render3d.js), и для мобильных кнопок (main.js).
+//
+// Экранные оси — канонические, НЕ зависят от вида камеры: стрелки привязаны
+// к экрану и при повороте камеры не меняются (layoutArrows не принимает вид).
+// Мировую ось и знак поворота для экранной оси берёт вызывающий код из
+// camera.screenAxisToWorld(axis, view) — единственный источник правды.
+//
+//   'x' — горизонталь «влево-вправо» (+x — вправо);
+//   'y' — вертикаль (+y — вниз, как на экране; вокруг вертикали знак задаёт
+//         клавиша/кнопка, ось не меняется никогда — camera.js);
+//   'z' — глубина «к себе-от себя»: на изометрическом экране +z («от себя»)
+//         идёт влево-вниз — экранная проекция канонического +zv
+//         (project(0,0,1) − project(0,0,0) = (−ISO_COS, +ISO_SIN), |v| = 1).
+//
+// Стрелка: дуга (часть окружности) + наконечник. dir = 1 — «по часовой
+// стрелке» на экране (ctx.arc: углы растут, counterclockwise = false),
+// dir = −1 — против. У каждой экранной оси пара стрелок: центры пары лежат
+// на линии оси по разные стороны от центра фигуры (симметрично), дуга каждой
+// повёрнута «от фигуры» — сектор 90° у центра дуги смотрит на фигуру.
+
+import { ISO_COS, ISO_SIN } from './iso.js';
+
+export const ARROW_R = 13;      // радиус дуги, px
+export const ARROW_THICK = 6;   // толщина кольца попадания (±THICK/2 от дуги)
+export const ARROW_LEN = 26;    // от центра фигуры до центра стрелки вдоль оси
+export const HEAD_L = 5;        // вынос наконечника за дугу, px
+export const HEAD_W = 5;        // ширина основания наконечника, px
+export const GLYPH_R = 8;       // радиус дуги в мобильной кнопке
+
+// Единичное экранное направление оси (|v| = 1).
+export function axisDir(axis) {
+  if (axis === 'x') return { x: 1, y: 0 };
+  if (axis === 'y') return { x: 0, y: 1 };
+  if (axis === 'z') return { x: -ISO_COS, y: ISO_SIN };
+  throw new Error(`arrows: unknown axis ${axis}`);
+}
+
+// Перпендикуляр к экранному направлению (поворот на 90° по часовой на экране).
+function perp(d) {
+  return { x: -d.y, y: d.x };
+}
+
+const TAU = Math.PI * 2;
+const GAP = Math.PI / 4;        // половина «окна» дуги, смотрящего на фигуру
+const SWEEP = Math.PI * 1.5;    // размах дуги (270°)
+
+// Нормализованное угловое расстояние (a − b) в [−π, π] (экранная конвенция:
+// atan2(dy, dx), y вниз — та же, что у a1/a2 и у попадания).
+function angDist(a, b) {
+  return Math.atan2(Math.sin(a - b), Math.cos(a - b));
+}
+
+// Точка на окружности: угол в экранной конвенции (0 — вправо, рост — по
+// часовой на экране).
+function at(c, r, a) {
+  return { x: c.x + r * Math.cos(a), y: c.y + r * Math.sin(a) };
+}
+
+// Геометрия одной стрелки (чистая). center — экранная точка фигуры (для
+// пары на оси) или центр кнопки (off = 0); r — радиус дуги; off — вынос
+// центра стрелки вдоль оси: off*dir (для пары на оси off = ARROW_LEN,
+// для глифа кнопки off = 0).
+export function arrowShape(axis, dir, center, r = ARROW_R, off = ARROW_LEN) {
+  if (dir !== 1 && dir !== -1) throw new Error(`arrows: unknown dir ${dir}`);
+  const d = axisDir(axis);
+  const c = { x: center.x + d.x * off * dir, y: center.y + d.y * off * dir };
+  // «Окно» дуги смотрит на фигуру: направление от центра стрелки к центру
+  // фигуры = −d*dir.
+  const a0 = Math.atan2(-d.y * dir, -d.x * dir);
+  const a1 = a0 + GAP;
+  const ccw = dir === -1;               // dir=1 — по часовой (углы растут)
+  const a2 = ccw ? a1 - SWEEP : a1 + SWEEP;
+  const t = { x: Math.cos(a2), y: Math.sin(a2) };   // радиальное направление конца
+  const n = { x: -t.y, y: t.x };                     // поперечное (касательное)
+  const rim = at(c, r, a2);                          // конец дуги
+  return {
+    axis, dir, c, r, a1, a2, ccw,
+    // наконечник: треугольник (кончик за дугой, основание на дуге)
+    tip: at(c, r + HEAD_L, a2),
+    b1: { x: rim.x + n.x * (HEAD_W / 2), y: rim.y + n.y * (HEAD_W / 2) },
+    b2: { x: rim.x - n.x * (HEAD_W / 2), y: rim.y - n.y * (HEAD_W / 2) },
+  };
+}
+
+// Раскладка шести стрелок у фигуры (порядок фиксирован: x/1, x/−1, y/1,
+// y/−1, z/1, z/−1). Чистая: зависит только от экранного центра фигуры.
+export function layoutArrows(center, opts = {}) {
+  const r = opts.r || ARROW_R;
+  const off = opts.off === undefined ? ARROW_LEN : opts.off;
+  const out = [];
+  for (const axis of ['x', 'y', 'z']) {
+    for (const dir of [1, -1]) out.push(arrowShape(axis, dir, center, r, off));
+  }
+  return out;
+}
+
+// Попадание точки в треугольник (барицентрически, на границе — включено).
+function inTriangle(p, a, b, c) {
+  const d1 = { x: b.x - a.x, y: b.y - a.y };
+  const d2 = { x: c.x - a.x, y: c.y - a.y };
+  const dp = { x: p.x - a.x, y: p.y - a.y };
+  const det = d1.x * d2.y - d1.y * d2.x;
+  if (det === 0) return false;
+  const u = (dp.x * d2.y - dp.y * d2.x) / det;
+  const v = (d1.x * dp.y - d1.y * dp.x) / det;
+  return u >= -1e-9 && v >= -1e-9 && u + v <= 1 + 1e-9;
+}
+
+// Попадание точки в раскладку: {axis, dir} первой подходящей стрелки или null.
+// Дуга: |dist − r| ≤ THICK/2 и угол вне «окна» (сектор 90° к фигуре).
+// Затем наконечник. Порядок — фиксированный порядок layoutArrows.
+export function hitTestArrows(p, layout) {
+  if (!Array.isArray(layout)) return null;
+  for (const s of layout) {
+    const dx = p.x - s.c.x, dy = p.y - s.c.y;
+    const dist = Math.hypot(dx, dy);
+    if (Math.abs(dist - s.r) <= ARROW_THICK / 2 + 1e-6) {
+      const ang = Math.atan2(dy, dx);
+      if (Math.abs(angDist(ang, Math.atan2(-axisDir(s.axis).y * s.dir, -axisDir(s.axis).x * s.dir))) >= GAP - 1e-9) {
+        return { axis: s.axis, dir: s.dir };
+      }
+    }
+    if (inTriangle(p, s.tip, s.b1, s.b2)) return { axis: s.axis, dir: s.dir };
+  }
+  return null;
+}
+
+// --- Отрисовка (canvas; рисунок тот же, что тестируется через геометрию) ---
+
+export const COL_ARROW = '#93a7bd';
+export const COL_AXIS = 'rgba(147,167,189,.55)';
+export const COL_HL = '#ffd166';
+export const COL_LABEL = '#8fa0b4';
+
+function pathArc(ctx, s) {
+  ctx.beginPath();
+  ctx.arc(s.c.x, s.c.y, s.r, s.a1, s.a2, s.ccw);
+}
+
+// Дуга + наконечник. opts: {highlight: bool, width: px}.
+export function drawArrow(ctx, s, opts = {}) {
+  const hl = opts.highlight;
+  ctx.save();
+  ctx.strokeStyle = hl ? COL_HL : COL_ARROW;
+  ctx.lineWidth = (opts.width || 2.5) + (hl ? 1.5 : 0);
+  ctx.lineCap = 'round';
+  pathArc(ctx, s);
+  ctx.stroke();
+  ctx.fillStyle = hl ? COL_HL : COL_ARROW;
+  ctx.beginPath();
+  ctx.moveTo(s.tip.x, s.tip.y);
+  ctx.lineTo(s.b1.x, s.b1.y);
+  ctx.lineTo(s.b2.x, s.b2.y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+// Экранная ось через центр фигуры: линия вдоль axisDir под обеими стрелками.
+export function drawAxisLine(ctx, center, axis, opts = {}) {
+  const d = axisDir(axis);
+  const len = ARROW_LEN + ARROW_R + HEAD_L + 6;
+  ctx.save();
+  ctx.strokeStyle = opts.highlight ? COL_HL : COL_AXIS;
+  ctx.lineWidth = opts.highlight ? 3 : 1.5;
+  ctx.beginPath();
+  ctx.moveTo(center.x - d.x * len, center.y - d.y * len);
+  ctx.lineTo(center.x + d.x * len, center.y + d.y * len);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Подпись клавиши рядом со стрелкой (на той же стороне, что и стрелка пары).
+export function drawKeyLabel(ctx, s, text) {
+  const d = axisDir(s.axis);
+  const p = perp(d);
+  const pos = { x: s.c.x + p.x * (s.r + 10) * s.dir, y: s.c.y + p.y * (s.r + 10) * s.dir };
+  ctx.save();
+  ctx.fillStyle = COL_LABEL;
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, pos.x, pos.y);
+  ctx.restore();
+}
+
+// Глиф для мобильной кнопки: тот же рисунок (arrowShape, off = 0, GLYPH_R).
+export function drawGlyph(ctx, axis, dir, cx, cy, r = GLYPH_R) {
+  const s = arrowShape(axis, dir, { x: cx, y: cy }, r, 0);
+  drawArrow(ctx, s, { width: 2 });
+}
