@@ -116,12 +116,13 @@ test('screenAxisToWorld: при виде 0 экранные оси = миров�
 
 test('screenAxisToWorld: таблица осей и знаков для всех видов', () => {
   // ось: чётный вид — x для 'x'-оси и z для 'z'-оси; нечётный — наоборот.
-  // знаки — проекции экранных «вправо»/«от себя» на мировую ось (v = 0..3):
+  // знаки — проекции экранных «вправо»/«от себя» на мировую ось (v = 0..3);
+  // таблица согласована с fromView (sin = -sin(v*90°)), не с +v*90°:
   const want = {
     0: { x: ['x', 1], z: ['z', 1] },
-    1: { x: ['z', 1], z: ['x', -1] },
+    1: { x: ['z', -1], z: ['x', 1] },
     2: { x: ['x', -1], z: ['z', -1] },
-    3: { x: ['z', -1], z: ['x', 1] },
+    3: { x: ['z', 1], z: ['x', -1] },
   };
   for (let v = 0; v < VIEW_COUNT; v++) {
     for (const ax of ['x', 'z']) {
@@ -130,6 +131,21 @@ test('screenAxisToWorld: таблица осей и знаков для всех
       assert.equal(got.sign, want[v][ax][1], `v=${v} ${ax}: знак ${got.sign}`);
     }
     assert.deepEqual(screenAxisToWorld('y', v), { axis: 'y', sign: 1 }, `v=${v} вертикаль не меняется`);
+  }
+});
+
+test('screenAxisToWorld: знак выводится из screenToWorld (не из таблицы)', () => {
+  // Знак оси = проекция экранного направления («right» для 'x', «out» для 'z')
+  // на выбранную мировую ось: screenToWorld(…, v).dx|dz. Именно этот инвариант
+  // расходился с таблицей на нечётных видах (1 и 3) и ловит ошибку таблицы.
+  for (let v = 0; v < VIEW_COUNT; v++) {
+    for (const ax of ['x', 'z']) {
+      const got = screenAxisToWorld(ax, v);
+      const world = screenToWorld(ax === 'x' ? 'right' : 'out', v);
+      const derived = Math.sign(got.axis === 'x' ? world.dx : world.dz);
+      assert.equal(got.sign, derived, `v=${v} ${ax}: знак ${got.sign} ≠ из screenToWorld ${derived}`);
+      assert.equal(Math.abs(got.sign), 1, `v=${v} ${ax}: знак не ±1`);
+    }
   }
 });
 
