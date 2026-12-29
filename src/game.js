@@ -94,6 +94,19 @@ export class Game {
     return this.move(1, 0, 0);
   }
 
+  // Движение по глубине (z): «в экран» — dir < 0, «из экрана» — dir > 0.
+  moveDepth(dir) {
+    return this.move(0, 0, dir);
+  }
+
+  moveIn() {
+    return this.moveDepth(-1);
+  }
+
+  moveOut() {
+    return this.moveDepth(1);
+  }
+
   // Падение на один шаг вниз (+y); при упоре — фиксация, очистка, очки, спавн.
   softDrop() {
     if (this.over || !this.piece) return false;
@@ -113,15 +126,21 @@ export class Game {
     return this.lockAndSpawn();
   }
 
-  rotate() {
+  rotate(axis, dir) {
     if (this.over || !this.piece) return false;
-    // 2D: поворот в плоскости на 90° (axis = число шагов). 3D: вокруг оси y
-    // (в плоскости xz — «тетрисное» вращение объёмной фигуры).
-    const axis = this.dim === 3 ? 'y' : 1;
-    const out = rotatePiece(this.piece, axis, 1, this.board);
+    // 2D: поворот в плоскости на 90° (axis = число шагов). 3D: вокруг оси
+    // axis ('x'|'y'|'z') на 90° по часовой при dir=1 (против — dir=-1).
+    const ax = axis === undefined ? (this.dim === 3 ? 'y' : 1) : axis;
+    const d = dir === undefined ? 1 : dir;
+    const out = rotatePiece(this.piece, ax, d, this.board);
     if (this.board.collides(out)) return false;
     this.piece = out;
     return true;
+  }
+
+  // Поворот вокруг одной из трёх осей отдельными клавишами (3D-управление).
+  rotate3(axis, dir) {
+    return this.rotate(axis, dir);
   }
 
   lockAndSpawn() {

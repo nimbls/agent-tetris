@@ -34,7 +34,7 @@
       <option value="6">6 — гексис</option>
     </select></label>
     <label><input type="radio" name="dim" value="2" id="dim2"> 2D</label>
-    <label><input type="radio" name="dim" value="3" id="dim3"> 3D (заглушка)</label>
+    <label><input type="radio" name="dim" value="3" id="dim3"> 3D</label>
     <label><input type="radio" name="mode" value="solo" id="modeSolo"> соло</label>
     <label><input type="radio" name="mode" value="pvp" id="modePvp"> PvP (заглушка)</label>
     <button id="btnNew">Новая игра</button>
@@ -44,7 +44,8 @@
 <div id="stage">
   <div class="wrap">
     <canvas id="board" width="260" height="500"></canvas>
-    <div class="hint">Стрелки — сдвиг/мягкое падение · Up / X — поворот · Пробел — сброс вниз · P — пауза · R — рестарт</div>
+    <div class="hint">2D: стрелки — сдвиг/мягкое падение · Up / X — поворот · Пробел — сброс · P — пауза · R — рестарт</div>
+    <div class="hint">3D: ←/→ по x · ↑/↓ по глубине (z) · Q/A, W/S, E/D — повороты вокруг x, y, z · Shift — мягкое падение · Пробел — сброс</div>
   </div>
   <div id="hud">
     <div>Счёт <span class="big" id="score">0</span></div>
