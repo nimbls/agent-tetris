@@ -80,7 +80,9 @@ function isTouchDevice() {
   return typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
 }
 
-// BackButton: во время игры — пауза и выход в меню; в меню скрыт.
+// BackButton: во время игры (соло И локальный ПвП) — пауза и выход в меню;
+// в меню скрыт. Явное решение для ПвП: кнопка видна, первый клик ставит
+// оба стакана на паузу (Versus.pause), второй — выход в меню.
 function backToMenu() {
   if (!game) return;
   game = null;
@@ -94,12 +96,13 @@ function backToMenu() {
 
 function setupBackButton() {
   if (!isTelegram()) { hideBackButton(); return; }
-  if (game && mode !== 'pvp') {
+  if (game) {
     showBackButton();
     onBack(() => {
       if (!game) return;
-      if (game.paused || (game.players && game.players[0].paused)) { backToMenu(); return; }
-      // Пауза через общий путь (Game.pause / Versus.pause).
+      const paused = game.paused || (game.players && game.players[0].paused);
+      if (paused) { backToMenu(); return; }
+      // Пауза через общий путь (Game.pause / Versus.pause — оба стакана в ПвП).
       const p = game.pause ? game.pause() : (game.players ? game.players[0].pause() : false);
       btnPause.textContent = p ? 'Продолжить (P)' : 'Пауза (P)';
       if (p) showMsg(msgEl, msgText, 'Пауза');
@@ -138,13 +141,15 @@ function wireTouch() {
       if (cmd) applyTouchCmd(cmd);
     });
   }
-  // Кнопка сворачивания меню (настройки) на тач.
+  // Кнопка сворачивания меню (настройки) на тач: по умолчанию свёрнуто
+  // (spec: компактное меню на 390×844), ⋯ разворачивает.
   const btnMenu = $('btnMenu');
   if (btnMenu) {
     btnMenu.style.display = isTouchDevice() ? '' : 'none';
+    if (isTouchDevice()) $('controls').classList.remove('expanded');
     btnMenu.addEventListener('click', () => {
       const c = $('controls');
-      if (c) c.classList.toggle('collapsed');
+      if (c) c.classList.toggle('expanded');
     });
   }
 }
@@ -182,6 +187,7 @@ function newGame() {
     : '←/→ — влево/вправо · ↓ — мягкое падение · ↑ — сброс · numpad 7/1 и , / . — поворот') : '';
   showMsg(msgEl, msgText, '');
   btnPause.textContent = 'Пауза (P)';
+  setupBackButton(); // BackButton: в игре — пауза/выход в меню, в меню скрыт
   render();
 }
 

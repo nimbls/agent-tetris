@@ -14,16 +14,28 @@
     body { display: flex; flex-direction: column; }
     header { flex: none; padding: 6px 10px; gap: 8px; }
     header h1 { font-size: 14px; margin: 0 6px 0 0; }
-    .controls { flex-wrap: nowrap; gap: 6px; }
+    .controls { flex-wrap: nowrap; gap: 4px; }
     .controls label { font-size: 11px; gap: 4px; }
     .controls select, .controls button { font-size: 12px; padding: 4px 6px; min-width: 44px; min-height: 44px; }
-    #stage { flex: 1 1 auto; display: flex; gap: 8px; padding: 6px; align-items: flex-start; min-height: 0; }
-    .wrap { flex: 1 1 auto; min-width: 0; padding: 4px; }
-    #hud { font-size: 12px; line-height: 1.4; min-width: 96px; }
+    /* Компактное меню: настройки (размер/режим) свёрнуты ПО УМОЛЧАНИЮ,
+       кнопка ⋯ (btnMenu) разворачивает через класс .expanded */
+    .controls .ctl-extra { display: none; }
+    .controls.expanded .ctl-extra { display: inline-flex; }
+    #stage { flex: 1 1 auto; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; align-items: flex-start; min-height: 0; }
+    .wrap { flex: 1 1 auto; min-width: 0; padding: 4px; display: flex; flex-direction: column; }
+    /* HUD под стаканом (а не рядом): при 360px ширины канвас 260px + HUD
+       рядом давали ~390px и обрезку. В столбец — по ширине без прокрутки. */
+    #hud { font-size: 12px; line-height: 1.4; min-width: 0; width: 100%; }
     #hud .big { font-size: 18px; }
+    #board, #board2 { max-width: 100%; height: auto; }
+    #touchBtns { order: 2; width: 100%; }
     #msg { position: fixed; inset: 0; }
-    /* Компактное меню: настройки (размер/режим) сворачиваются под кнопку */
-    .controls.collapsed .ctl-extra { display: none; }
+  }
+  /* На тач-устройствах (pointer: coarse) — то же компактное меню по умолчанию,
+     даже если ширина больше 480px (планшеты в режиме курсора не трогаем) */
+  @media (pointer: coarse) {
+    .controls .ctl-extra { display: none; }
+    .controls.expanded .ctl-extra { display: inline-flex; }
   }
   /* Экранные кнопки — только на тач-устройствах (pointer: coarse) */
   #touchBtns { display: none; flex-wrap: wrap; gap: 6px; padding: 6px 10px; }
