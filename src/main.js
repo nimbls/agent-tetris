@@ -5,7 +5,7 @@
 
 import { Game } from './game.js';
 import { Versus } from './versus.js';
-import { fitBoardCanvas, drawBoard, drawNext, drawHud, showMsg } from './render2d.js';
+import { fitBoardCanvas, drawBoard, drawNext, drawHud, showMsg, CELL } from './render2d.js';
 import { fitBoardCanvas3d, drawBoard3d, drawNext3d } from './render3d.js';
 import { bootstrapTelegram, hideBackButton, showBackButton, onBack, isTelegram } from './telegram.js';
 import { recognizeGestures } from './touch.js';
@@ -75,11 +75,6 @@ let mode = 'solo';
 
 // --- Telegram-обвязка и тач (лист 1) ---------------------------------------
 
-// Показывать экранные кнопки и компактное меню — только на тач (pointer: coarse).
-function isTouchDevice() {
-  return typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-}
-
 // BackButton: во время игры (соло И локальный ПвП) — пауза и выход в меню;
 // в меню скрыт. Явное решение для ПвП: кнопка видна, первый клик ставит
 // оба стакана на паузу (Versus.pause), второй — выход в меню.
@@ -113,6 +108,25 @@ function setupBackButton() {
   }
 }
 
+// Ширина клетки в экранных пикселях для жестов. Канвас может сжиматься
+// CSS (max-width:100%; height:auto) на узких экранах, поэтому шаг «клетка
+// ширины клетки» берём из фактической ширины канваса: на одну клетку
+// приходится CELL px в координатах канваса (render2d), а отображаемая
+// ширина канваса — getBoundingClientRect().width. Прямое rect.width/cols
+// завышало бы шаг на padding канваса (2*PAD) — при свайпе на 3 клетки
+// (75 px) floor(75/26)=2 команды вместо 3.
+function boardCellPx() {
+  const cols = (game && game.board && game.board.w) ? game.board.w
+    : (game && game.players && game.players[0] && game.players[0].board && game.players[0].board.w) ? game.players[0].board.w
+    : 10;
+  if (boardEl && typeof boardEl.getBoundingClientRect === 'function') {
+    const w = boardEl.getBoundingClientRect().width;
+    const cw = boardEl.width || 0;
+    if (w > 0 && cw > 0) return w * CELL / cw;
+  }
+  return CELL;
+}
+
 // Тач-жесты на стакане: последовательность pointerdown/pointermove/pointerup
 // → команды игры (rotate/left/right/soft/hard). Экранные кнопки — те же команды.
 function wireTouch() {
@@ -124,7 +138,7 @@ function wireTouch() {
     const t = ev.timeStamp || (typeof performance !== 'undefined' ? performance.now() : Date.now());
     seq.push({ x: ev.clientX, y: ev.clientY, t, type: ev.type });
     if (ev.type === 'pointerup' || ev.type === 'pointercancel') {
-      const cmds = recognizeGestures(seq, { cellPx: 25 });
+      const cmds = recognizeGestures(seq, { cellPx: boardCellPx() });
       for (const cmd of cmds) applyTouchCmd(cmd);
       seq = [];
     }
@@ -141,12 +155,13 @@ function wireTouch() {
       if (cmd) applyTouchCmd(cmd);
     });
   }
-  // Кнопка сворачивания меню (настройки) на тач: по умолчанию свёрнуто
-  // (spec: компактное меню на 390×844), ⋯ разворачивает.
+  // Кнопка сворачивания меню (настройки): на узком экране и на тач
+  // настройки свёрнуты ПО УМОЛЧАНИЮ (CSS: .controls .ctl-extra {display:none}
+  // на max-width:480px и pointer:coarse), ⋯ разворачивает через .expanded.
+  // Видимость самой ⋯ — только CSS (см. index.html): на >480px+pointer:fine
+  // скрыта, иначе видна. Inline-стилей нет — они перебивали бы медиа-запросы.
   const btnMenu = $('btnMenu');
   if (btnMenu) {
-    btnMenu.style.display = isTouchDevice() ? '' : 'none';
-    if (isTouchDevice()) $('controls').classList.remove('expanded');
     btnMenu.addEventListener('click', () => {
       const c = $('controls');
       if (c) c.classList.toggle('expanded');
@@ -344,7 +359,6 @@ applySettingsToMenu(readSettings());
 newGame();
 bootstrapTelegram();   // ready/expand/disableVerticalSwipes, тема, safe area
 wireTouch();           // жесты на стакане + экранные кнопки + меню
-if ($('touchBtns')) $('touchBtns').style.display = isTouchDevice() ? '' : 'none';
 setupBackButton();     // в меню BackButton скрыт
 last = performance.now();
 raf = requestAnimationFrame(frame);

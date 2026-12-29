@@ -50,6 +50,13 @@
   @media (pointer: fine) {
     #touchBtns { display: none; }
   }
+  /* Кнопка ⋯ (развернуть настройки): видна там, где настройки свёрнуты
+     по умолчанию (узкое окно ≤480px ИЛИ pointer: coarse). На широком
+     ПК-окне (>480px, pointer: fine) настройки развёрнуты — кнопка не нужна.
+     Скрытие только CSS-правилом, без inline-стилей (index.html/main.js). */
+  @media (min-width: 481px) and (pointer: fine) {
+    #btnMenu { display: none; }
+  }
   header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 10px 14px; border-bottom: 1px solid #263040; }
   header h1 { font-size: 16px; margin: 0 8px 0 0; }
   .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
@@ -85,7 +92,7 @@
     <label class="ctl-extra"><input type="radio" name="mode" value="solo" id="modeSolo"> соло</label>
     <button id="btnNew">Новая игра</button>
     <button id="btnPause">Пауза (P)</button>
-    <button id="btnMenu" class="ctl-extra" style="display:none" title="Меню (настройки)">⋯</button>
+    <button id="btnMenu" title="Меню (настройки)">⋯</button>
   </div>
 </header>
 <div id="stage">

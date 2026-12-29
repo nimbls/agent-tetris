@@ -52,6 +52,25 @@ test('свайп вправо медленный (дольше quickDropMs) вс
   assert.deepEqual(recognizeGesture([pt(50, 300, 0), pt(50 + cell * 2, 300, 900)]), ['right', 'right']);
 });
 
+// --- cellPx из фактической ширины канваса (main.js: boardCellPx) --------------
+
+test('recognizeGesture: нестандартный cellPx (масштаб канваса) — шаг по cellPx, не по 25', () => {
+  // Канвас сжат CSS: отображаемая клетка 20px вместо 25. Свайп 60px = 3 клетки.
+  assert.deepEqual(recognizeGesture([pt(0, 0, 0), pt(60, 0, 200)], { cellPx: 20 }), ['right', 'right', 'right']);
+  // Тот же свайп с дефолтным cellPx=25 дал бы 2 команды — проверяем, что опция работает.
+  assert.deepEqual(recognizeGesture([pt(0, 0, 0), pt(60, 0, 200)]), ['right', 'right']);
+});
+
+test('recognizeGestures: поток с нестандартным cellPx выдаёт шаги по нему', () => {
+  const stream = [
+    { type: 'start', x: 0, y: 0, t: 0 },
+    { type: 'move', x: 20, y: 0, t: 40 },
+    { type: 'move', x: 40, y: 0, t: 80 },
+    { type: 'end', x: 60, y: 0, t: 120 },
+  ];
+  assert.deepEqual(recognizeGestures(stream, { cellPx: 20 }), ['right', 'right', 'right']);
+});
+
 // --- Свайп вниз: мягкое падение / быстрый сброс (одна команда) -----------------
 
 test('свайп вниз на клетку, умеренно → ["soft"]', () => {
