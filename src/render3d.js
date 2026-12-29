@@ -6,6 +6,9 @@
 import { project, projectView, compareDepth, faceColor, ISO_CELL, ISO_COS, ISO_SIN } from './iso.js';
 import { compareDepth as compareDepthView } from './camera.js';
 import { hardDropDistance } from './board.js';
+import {
+  layoutArrows, drawArrow, drawAxisLine, drawKeyLabel, ARROW_R, ARROW_LEN,
+} from './arrows.js';
 
 const PAD = 8;
 const COL = {
@@ -160,6 +163,33 @@ function drawCubes(ctx, board, piece, ox, oy, cell, view) {
   }
 }
 
+export function pieceScreenCenter(board, piece, opts = {}) {
+  // Экранный центр текущей фигуры: среднее проекций центров клеток + ox/oy.
+  // Чистая (по состоянию), без DOM. null, если фигуры нет.
+  if (!piece) return null;
+  const cell = opts.cell || ISO_CELL;
+  const view = opts.view || 0;
+  const ox = opts.ox !== undefined ? opts.ox : origin3d(board, cell).x;
+  const oy = opts.oy !== undefined ? opts.oy : origin3d(board, cell).y;
+  const cells = board.pieceCells(piece);
+  if (!cells.length) return null;
+  let sx = 0, sy = 0;
+  for (const c of cells) {
+    const p = projectView(c[0] + 0.5, c[1] + 0.5, c[2] + 0.5, cell, view);
+    sx += p.x; sy += p.y;
+  }
+  return { x: sx / cells.length + ox, y: sy / cells.length + oy };
+}
+
+// Раскладка шести экранных стрелок у текущей фигуры (для отрисовки и hit-теста
+// клика/тапа). Экранная: вид камеры НЕ участвует (стрелки привязаны к экрану;
+// мировую ось и знак для экранной оси берёт main.js из camera.screenAxisToWorld).
+export function pieceArrows(board, piece, opts = {}) {
+  const center = pieceScreenCenter(board, piece, opts);
+  if (!center) return null;
+  return layoutArrows(center, { r: ARROW_R, off: ARROW_LEN });
+}
+
 export function drawBoard3d(ctx, board, piece, opts = {}) {
   const cell = opts.cell || ISO_CELL;
   const view = opts.view || 0;
@@ -170,6 +200,24 @@ export function drawBoard3d(ctx, board, piece, opts = {}) {
   drawWell(ctx, board, ox, oy, cell, view);
   drawGhost(ctx, board, piece, ox, oy, cell, view);
   drawCubes(ctx, board, piece, ox, oy, cell, view);
+  // Стрелки поворота вокруг экранных осей у текущей фигуры (3D, лист 3).
+  if (piece && opts.arrows !== false) {
+    const center = pieceScreenCenter(board, piece, { cell, view, ox, oy });
+    const layout = opts.arrowLayout || (center ? layoutArrows(center, { r: ARROW_R, off: ARROW_LEN }) : null);
+    if (layout) {
+      const hl = opts.arrows && opts.arrows.highlight;
+      for (const axis of ['x', 'y', 'z']) {
+        const axisHl = hl && hl.axis === axis;
+        drawAxisLine(ctx, center, axis, { highlight: axisHl });
+      }
+      const labels = { 'x/1': 'Q', 'x/-1': 'A', 'y/1': 'W', 'y/-1': 'S', 'z/1': 'E', 'z/-1': 'D' };
+      for (const s of layout) {
+        const isHl = hl && hl.axis === s.axis && hl.dir === s.dir;
+        drawArrow(ctx, s, { highlight: isHl });
+        drawKeyLabel(ctx, s, labels[`${s.axis}/${s.dir}`]);
+      }
+    }
+  }
 }
 
 export function drawNext3d(ctx, next, opts = {}) {

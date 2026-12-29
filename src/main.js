@@ -6,10 +6,11 @@
 import { Game } from './game.js';
 import { Versus } from './versus.js';
 import { fitBoardCanvas, drawBoard, drawNext, drawHud, showMsg, CELL } from './render2d.js';
-import { fitBoardCanvas3d, drawBoard3d, drawNext3d } from './render3d.js';
+import { fitBoardCanvas3d, drawBoard3d, drawNext3d, pieceArrows } from './render3d.js';
 import { bootstrapTelegram, hideBackButton, showBackButton, onBack, isTelegram } from './telegram.js';
 import { recognizeGestures } from './touch.js';
 import { nextView, screenToWorld, screenAxisToWorld } from './camera.js';
+import { hitTestArrows, drawGlyph, GLYPH_R } from './arrows.js';
 
 const $ = (id) => document.getElementById(id);
 const boardEl = $('board'), nextEl = $('next'), ctx = boardEl.getContext('2d'), nctx = nextEl.getContext('2d');
@@ -74,6 +75,12 @@ let raf = 0;
 let msgTimer = 0;
 let mode = 'solo';
 let view = 0;      // вид камеры 3D: 0…3, шаг 90° вокруг вертикали (Z/C)
+// Лист 3: раскладка экранных стрелок у текущей фигуры (для клика/тапа по
+// стрелке — hit-тест в экранных координатах канваса) и подсветка при нажатии
+// клавиши (Q/A — x, W/S — y, E/D — z). Раскладка экранная: вид не участвует.
+let arrowLayout = null;   // соло / board (player 1 в pvp)
+let arrowLayout2 = null;  // board2 (player 2 в pvp)
+let pressedArrow = null;  // {axis, dir} — подсветка стрелки на рендере
 
 // Экранное направление → мировой сдвиг (камера не трогает состояние игры:
 // вид влияет только на пересчёт управления). dir: left/right/in/out.
@@ -167,10 +174,32 @@ function wireTouch() {
   board.addEventListener('pointerup', push, { passive: true });
   board.addEventListener('pointercancel', push, { passive: true });
 
+  // Лист 3: клик/тап по экранной стрелке поворота на 3D-канвасе → поворот
+  // фигуры. Координаты приводятся к пикселям канваса (CSS может сжимать его
+  // на узких экранах — как boardCellPx для жестов). Ось и знак — из camera.js
+  // (screenAxisToWorld): стрелка отдаёт экранную ось и dir, камера пересчитывает.
+  function arrowClick(ev, el, layout) {
+    if (!layout || !game) return;
+    let g = game;
+    if (mode === 'pvp' && typeof game.game === 'function') g = game.game(el === board2El ? 2 : 1);
+    if (!g || g.dim !== 3 || g.over || g.paused) return;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !el.width) return;
+    const sx = el.width / r.width, sy = el.height / r.height;
+    const pt = { x: (ev.clientX - r.left) * sx, y: (ev.clientY - r.top) * sy };
+    const hit = hitTestArrows(pt, layout);
+    if (!hit) return;
+    camTurn(g, hit.axis, hit.dir);
+    render();
+  }
+  boardEl.addEventListener('click', (ev) => arrowClick(ev, boardEl, arrowLayout));
+  if (board2El) board2El.addEventListener('click', (ev) => arrowClick(ev, board2El, arrowLayout2));
+
   const btns = $('touchBtns');
   if (btns) {
     btns.addEventListener('click', (ev) => {
-      const cmd = ev.target && ev.target.dataset && ev.target.dataset.cmd;
+      const btn = ev.target && ev.target.closest ? ev.target.closest('button.t-btn') : null;
+      const cmd = btn && btn.dataset && btn.dataset.cmd;
       if (cmd) applyTouchCmd(cmd);
     });
   }
@@ -188,12 +217,49 @@ function wireTouch() {
   }
 }
 
+// Лист 3: мобильные кнопки-стрелки поворота — тот же рисунок, что на 3D-рендере
+// (src/arrows.js: drawGlyph рисует ту же геометрию arrowShape с off=0).
+function paintGlyphs() {
+  const btns = $('touchBtns');
+  if (!btns) return;
+  for (const btn of btns.querySelectorAll('button[data-cmd^="rot:"]')) {
+    const m = /^rot:([xyz]):(-1|1)$/.exec(btn.dataset.cmd || '');
+    const cv = btn.querySelector('canvas.t-ico');
+    if (!m || !cv) continue;
+    const c = cv.getContext('2d');
+    c.clearRect(0, 0, cv.width, cv.height);
+    c.strokeStyle = '#93a7bd';
+    c.fillStyle = '#93a7bd';
+    c.lineWidth = 2;
+    drawGlyph(c, m[1], Number(m[2]), 12, 12, GLYPH_R);
+  }
+}
+
+// Лист 3: состав тач-кнопок зависит от размерности (CSS: [data-dim]).
+function syncTouchDim() {
+  const btns = $('touchBtns');
+  if (btns && game) btns.dataset.dim = String(game.dim === 3 ? 3 : 2);
+}
+
 function applyTouchCmd(cmd) {
   if (!game) return;
   if (cmd === 'pause') { togglePause(); return; }
   if (mode === 'pvp') return; // локальный ПвП — только клавиатура (ПК)
   const g = game;
   if (g.over || g.paused) return;
+  // Лист 3: мобильные кнопки-стрелки поворота — экранная ось и dir, мировая
+  // ось и знак — из camera.js (тот же путь, что клавиши Q/A W/S E/D).
+  if (cmd.startsWith('rot:')) {
+    const m = /^rot:([xyz]):(-1|1)$/.exec(cmd);
+    if (m) camTurn(g, m[1], Number(m[2]));
+    return;
+  }
+  if (cmd === 'in' || cmd === 'out') { camShift(g, cmd); return; }
+  if (cmd.startsWith('cam:')) {
+    const d = Number(cmd.slice(4));
+    if (d === 1 || d === -1) { view = nextView(view, d); render(); }
+    return;
+  }
   if (cmd === 'rotate') g.rotate();
   else if (cmd === 'left') (g.dim === 3 ? camShift(g, 'left') : g.moveLeft());
   else if (cmd === 'right') (g.dim === 3 ? camShift(g, 'right') : g.moveRight());
@@ -221,6 +287,8 @@ function newGame() {
     : '←/→ — влево/вправо · ↓ — мягкое падение · ↑ — сброс · numpad 7/1 и , / . — поворот') : '';
   showMsg(msgEl, msgText, '');
   btnPause.textContent = 'Пауза (P)';
+  paintGlyphs();      // лист 3: глифы поворота в мобильных кнопках (тот же рисунок)
+  syncTouchDim();     // лист 3: состав кнопок 2D/3D
   setupBackButton(); // BackButton: в игре — пауза/выход в меню, в меню скрыт
   render();
 }
@@ -232,11 +300,14 @@ function render() {
     if (g1.dim === 3) {
       fitBoardCanvas3d(boardEl, g1.board);
       fitBoardCanvas3d(board2El, g2.board);
-      drawBoard3d(ctx, g1.board, g1.piece, { view });
-      drawBoard3d(ctx2, g2.board, g2.piece, { view });
+      arrowLayout = pieceArrows(g1.board, g1.piece, { view });
+      arrowLayout2 = pieceArrows(g2.board, g2.piece, { view });
+      drawBoard3d(ctx, g1.board, g1.piece, { view, arrowLayout, arrows: { highlight: pressedArrow } });
+      drawBoard3d(ctx2, g2.board, g2.piece, { view, arrowLayout: arrowLayout2, arrows: { highlight: pressedArrow } });
       drawNext3d(nctx, g1.next, { view });
       drawNext3d(nctx2, g2.next, { view });
     } else {
+      arrowLayout = arrowLayout2 = null;
       fitBoardCanvas(boardEl, g1.board);
       fitBoardCanvas(board2El, g2.board);
       drawBoard(ctx, g1.board, g1.piece);
@@ -253,9 +324,11 @@ function render() {
     const g = game;
     if (g.dim === 3) {
       fitBoardCanvas3d(boardEl, g.board);
-      drawBoard3d(ctx, g.board, g.piece, { view });
+      arrowLayout = pieceArrows(g.board, g.piece, { view });
+      drawBoard3d(ctx, g.board, g.piece, { view, arrowLayout, arrows: { highlight: pressedArrow } });
       drawNext3d(nctx, g.next, { view });
     } else {
+      arrowLayout = null;
       fitBoardCanvas(boardEl, g.board);
       drawBoard(ctx, g.board, g.piece);
       drawNext(nctx, g.next);
@@ -289,10 +362,10 @@ function pvpKeys(k, g1, g2) {
   if (k === 's' || k === 'S') return g1.softDrop();
   if (k === 'w' || k === 'W') return g1.hardDrop();
   if (g1.dim === 3) {
-    if (k === 'r' || k === 'R') return camTurn(g1, 'z', 1);
-    if (k === 'f' || k === 'F') return camTurn(g1, 'z', -1);
-    if (k === 't' || k === 'T') return camTurn(g1, 'x', 1);
-    if (k === 'g' || k === 'G') return camTurn(g1, 'x', -1);
+    if (k === 'r' || k === 'R') { pressedArrow = { axis: 'z', dir: 1 }; camTurn(g1, 'z', 1); }
+    if (k === 'f' || k === 'F') { pressedArrow = { axis: 'z', dir: -1 }; camTurn(g1, 'z', -1); }
+    if (k === 't' || k === 'T') { pressedArrow = { axis: 'x', dir: 1 }; camTurn(g1, 'x', 1); }
+    if (k === 'g' || k === 'G') { pressedArrow = { axis: 'x', dir: -1 }; camTurn(g1, 'x', -1); }
   } else {
     if (k === 'r' || k === 'R') return g1.rotate(undefined, 1);
     if (k === 'f' || k === 'F') return g1.rotate(undefined, -1);
@@ -351,12 +424,12 @@ function onKey(e) {
       else if (k === 'ArrowUp') camShift(game, 'in');
       else if (k === 'ArrowDown') camShift(game, 'out');
       else if (k === 'Shift') game.softDrop();
-      else if (k === 'q' || k === 'Q') camTurn(game, 'x', 1);
-      else if (k === 'a' || k === 'A') camTurn(game, 'x', -1);
-      else if (k === 'w' || k === 'W') camTurn(game, 'y', 1);
-      else if (k === 's' || k === 'S') camTurn(game, 'y', -1);
-      else if (k === 'e' || k === 'E') camTurn(game, 'z', 1);
-      else if (k === 'd' || k === 'D') camTurn(game, 'z', -1);
+      else if (k === 'q' || k === 'Q') { pressedArrow = { axis: 'x', dir: 1 }; camTurn(game, 'x', 1); }
+      else if (k === 'a' || k === 'A') { pressedArrow = { axis: 'x', dir: -1 }; camTurn(game, 'x', -1); }
+      else if (k === 'w' || k === 'W') { pressedArrow = { axis: 'y', dir: 1 }; camTurn(game, 'y', 1); }
+      else if (k === 's' || k === 'S') { pressedArrow = { axis: 'y', dir: -1 }; camTurn(game, 'y', -1); }
+      else if (k === 'e' || k === 'E') { pressedArrow = { axis: 'z', dir: 1 }; camTurn(game, 'z', 1); }
+      else if (k === 'd' || k === 'D') { pressedArrow = { axis: 'z', dir: -1 }; camTurn(game, 'z', -1); }
       else if (k === ' ' || k === 'Spacebar') game.hardDrop();
     } else {
       if (k === 'ArrowLeft') game.moveLeft();
@@ -376,6 +449,10 @@ function togglePause() {
 }
 
 document.addEventListener('keydown', onKey);
+document.addEventListener('keyup', (e) => {
+  const k = (e.key || '').toLowerCase();
+  if (['q','a','w','s','e','d','r','f','t','g'].includes(k)) { pressedArrow = null; render(); }
+});
 btnNew.addEventListener('click', newGame);
 btnPause.addEventListener('click', togglePause);
 [dim2, dim3].forEach((el) => el.addEventListener('change', () => {
