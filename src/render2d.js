@@ -1,0 +1,95 @@
+// 2D-отрисовка на canvas. Без зависимостей: чистые функции, принимают
+// canvas-контексты и состояние игры. 3D-режим рисуется как 2D-проекция
+// (x, y) — это заглушка вида, полноценный изометрический 3D — будущий шаг.
+
+const CELL = 25;            // px на клетку
+const PAD = 4;              // поля вокруг стакана
+const COL = {
+  bg: '#161d28',
+  grid: '#263040',
+  empty: '#1b2430',
+  block: '#4f8cff',
+  piece: '#ffd166',
+  next: '#6fdc8c',
+  text: '#d7dce6',
+  dim: '#8fa0b4',
+};
+
+// Размер канваса под стакан board.w × board.h клеток.
+export function fitBoardCanvas(canvas, board) {
+  canvas.width = board.w * CELL + PAD * 2;
+  canvas.height = board.h * CELL + PAD * 2;
+}
+
+export function drawBoard(ctx, board, piece) {
+  ctx.fillStyle = COL.bg;
+  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  const w = board.w, h = board.h;
+  // сетка: пустые клетки (рисуются первыми, чтобы не затирать занятые)
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (!board.occupied(x, y, 0)) cellRect(ctx, x, y, COL.empty, true);
+  }
+  // занятые клетки
+  for (const k of board.cells) {
+    const p = k.split(',');
+    cellRect(ctx, Number(p[0]), Number(p[1]), COL.block);
+  }
+  // текущая фигура
+  if (piece) {
+    for (const c of board.pieceCells(piece)) {
+      cellRect(ctx, c[0], c[1], COL.piece);
+    }
+  }
+  // рамка
+  ctx.strokeStyle = COL.grid;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(PAD - 1, PAD - 1, w * CELL + 2, h * CELL + 2);
+}
+
+function cellRect(ctx, x, y, fill, gridOnly = false) {
+  const px = PAD + x * CELL + 1;
+  const py = PAD + y * CELL + 1;
+  const s = CELL - 2;
+  if (!gridOnly) {
+    ctx.fillStyle = fill;
+    ctx.fillRect(px, py, s, s);
+  }
+  ctx.fillStyle = COL.grid;
+  ctx.fillRect(px + s - 1, py, 1, s);   // правая
+  ctx.fillRect(px, py + s - 1, s, 1);   // нижняя
+}
+
+export function drawNext(ctx, next) {
+  ctx.fillStyle = COL.bg;
+  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  if (!next) return;
+  const size = next.length;
+  const offX = Math.floor((ctx.canvas.width - size * CELL) / 2);
+  const offY = Math.floor((ctx.canvas.height - size * CELL) / 2);
+  for (const c of next) {
+    const px = offX + c[0] * CELL + 1;
+    const py = offY + c[1] * CELL + 1;
+    ctx.fillStyle = COL.next;
+    ctx.fillRect(px, py, CELL - 2, CELL - 2);
+  }
+}
+
+export function drawHud(elScore, elLevel, elLines, game) {
+  elScore.textContent = game.score;
+  elLevel.textContent = game.level;
+  elLines.textContent = game.lines;
+}
+
+export function showMsg(elMsg, elText, text) {
+  if (!text) { elMsg.classList.remove('show'); return; }
+  elText.textContent = text;
+  elMsg.classList.add('show');
+}
+
+// Подпись-заглушка для 3D/PvP: что именно показываем в оверлее.
+export function modeLabel(dim, mode) {
+  if (dim === 3 && mode === 'pvp') return '3D + PvP — заглушки: выбор сохранён в настройках, игра идёт в соло-цикле.';
+  if (dim === 3) return '3D-режим (заглушка): стакан объёмный, вид — 2D-проекция. Изометрия — будущий шаг.';
+  if (mode === 'pvp') return 'PvP (заглушка): выбор сохранён в настройках. Два стакана на одной клавиатуре — будущий шаг.';
+  return '';
+}
