@@ -22,6 +22,7 @@ export class Game {
     const d = o.dim === 3 ? Math.max(1, o.depth) : 1;
     this.board = new Board(o.width, o.height, d);
     this.rng = o.rng;
+    this.nextProvider = o.nextProvider || null; // общий источник фигур (PvP: один поток на двоих)
     this.baseGravityMs = o.gravityMs;
     this.score = 0;
     this.level = o.level;
@@ -29,9 +30,18 @@ export class Game {
     this.over = false;
     this.paused = false;
     this.gravityTimer = 0;
+    this.garbageQueue = 0; // входящий мусор: применяется после фиксации фигуры
+    this.onLock = o.onLock || null;   // колбэк после переноса фигуры в стакан
+    this.onClear = o.onClear || null; // колбэк после очистки: число рядов/слоёв
     this.piece = null; // текущая фигура {cells,x,y,z} или null
-    this.next = pickRandom(this.size, this.dim, this.rng) || null;
+    this.next = this.pickNext();
     this.spawn();
+  }
+
+  // Взять следующую фигуру: из провайдера (PvP, общий поток) или свой rng.
+  pickNext() {
+    if (this.nextProvider) return this.nextProvider();
+    return pickRandom(this.size, this.dim, this.rng) || null;
   }
 
   // gameOver — флаг окончания игры (алиас для this.over по требованию API).
@@ -42,7 +52,7 @@ export class Game {
   // Следующая фигура: взять this.next, сгенерировать новую next.
   spawn() {
     const cells = this.next;
-    this.next = pickRandom(this.size, this.dim, this.rng);
+    this.next = this.pickNext();
     if (!cells) {
       this.over = true;
       this.piece = null;
@@ -146,11 +156,18 @@ export class Game {
   lockAndSpawn() {
     if (!this.piece) return false;
     this.board.lock(this.piece);
+    if (this.onLock) this.onLock(this.piece);
+    if (this.garbageQueue > 0) {
+      const n = this.garbageQueue;
+      this.garbageQueue = 0;
+      if (this.board.addGarbage(n, this.rng)) this.over = true;
+    }
     const cleared = this.board.clearFull();
     if (cleared > 0) {
       this.lines += cleared;
       this.score += scoreFor(cleared, this.level);
       this.level = 1 + Math.floor(this.lines / 10);
+      if (this.onClear) this.onClear(cleared);
     }
     this.piece = null;
     this.spawn();
@@ -160,6 +177,13 @@ export class Game {
   pause() {
     this.paused = !this.paused;
     return this.paused;
+  }
+
+  // Поставить n рядов/слоёв мусора в очередь входящего мусора.
+  // Применяется в lockAndSpawn после фиксации фигуры (не мгновенно).
+  queueGarbage(n) {
+    if (n > 0) this.garbageQueue += n;
+    return this.garbageQueue;
   }
 
   restart() {
