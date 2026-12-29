@@ -5,8 +5,10 @@
 
 import { Game } from './game.js';
 import { Versus } from './versus.js';
-import { fitBoardCanvas, drawBoard, drawNext, drawHud, showMsg } from './render2d.js';
+import { fitBoardCanvas, drawBoard, drawNext, drawHud, showMsg, CELL } from './render2d.js';
 import { fitBoardCanvas3d, drawBoard3d, drawNext3d } from './render3d.js';
+import { bootstrapTelegram, hideBackButton, showBackButton, onBack, isTelegram } from './telegram.js';
+import { recognizeGestures } from './touch.js';
 
 const $ = (id) => document.getElementById(id);
 const boardEl = $('board'), nextEl = $('next'), ctx = boardEl.getContext('2d'), nctx = nextEl.getContext('2d');
@@ -71,6 +73,115 @@ let raf = 0;
 let msgTimer = 0;
 let mode = 'solo';
 
+// --- Telegram-обвязка и тач (лист 1) ---------------------------------------
+
+// BackButton: во время игры (соло И локальный ПвП) — пауза и выход в меню;
+// в меню скрыт. Явное решение для ПвП: кнопка видна, первый клик ставит
+// оба стакана на паузу (Versus.pause), второй — выход в меню.
+function backToMenu() {
+  if (!game) return;
+  game = null;
+  wrap2.style.display = 'none';
+  hud2.style.display = 'none';
+  showMsg(msgEl, msgText, '');
+  btnPause.textContent = 'Пауза (P)';
+  hideBackButton();
+  render();
+}
+
+function setupBackButton() {
+  if (!isTelegram()) { hideBackButton(); return; }
+  if (game) {
+    showBackButton();
+    onBack(() => {
+      if (!game) return;
+      const paused = game.paused || (game.players && game.players[0].paused);
+      if (paused) { backToMenu(); return; }
+      // Пауза через общий путь (Game.pause / Versus.pause — оба стакана в ПвП).
+      const p = game.pause ? game.pause() : (game.players ? game.players[0].pause() : false);
+      btnPause.textContent = p ? 'Продолжить (P)' : 'Пауза (P)';
+      if (p) showMsg(msgEl, msgText, 'Пауза');
+      else showMsg(msgEl, msgText, '');
+    });
+  } else {
+    hideBackButton();
+  }
+}
+
+// Ширина клетки в экранных пикселях для жестов. Канвас может сжиматься
+// CSS (max-width:100%; height:auto) на узких экранах, поэтому шаг «клетка
+// ширины клетки» берём из фактической ширины канваса: на одну клетку
+// приходится CELL px в координатах канваса (render2d), а отображаемая
+// ширина канваса — getBoundingClientRect().width. Прямое rect.width/cols
+// завышало бы шаг на padding канваса (2*PAD) — при свайпе на 3 клетки
+// (75 px) floor(75/26)=2 команды вместо 3.
+function boardCellPx() {
+  const cols = (game && game.board && game.board.w) ? game.board.w
+    : (game && game.players && game.players[0] && game.players[0].board && game.players[0].board.w) ? game.players[0].board.w
+    : 10;
+  if (boardEl && typeof boardEl.getBoundingClientRect === 'function') {
+    const w = boardEl.getBoundingClientRect().width;
+    const cw = boardEl.width || 0;
+    if (w > 0 && cw > 0) return w * CELL / cw;
+  }
+  return CELL;
+}
+
+// Тач-жесты на стакане: последовательность pointerdown/pointermove/pointerup
+// → команды игры (rotate/left/right/soft/hard). Экранные кнопки — те же команды.
+function wireTouch() {
+  const board = boardEl;
+  if (!board || typeof board.addEventListener !== 'function') return;
+  let seq = [];
+  const push = (ev) => {
+    if (!ev) return;
+    const t = ev.timeStamp || (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    seq.push({ x: ev.clientX, y: ev.clientY, t, type: ev.type });
+    if (ev.type === 'pointerup' || ev.type === 'pointercancel') {
+      const cmds = recognizeGestures(seq, { cellPx: boardCellPx() });
+      for (const cmd of cmds) applyTouchCmd(cmd);
+      seq = [];
+    }
+  };
+  board.addEventListener('pointerdown', push, { passive: true });
+  board.addEventListener('pointermove', push, { passive: true });
+  board.addEventListener('pointerup', push, { passive: true });
+  board.addEventListener('pointercancel', push, { passive: true });
+
+  const btns = $('touchBtns');
+  if (btns) {
+    btns.addEventListener('click', (ev) => {
+      const cmd = ev.target && ev.target.dataset && ev.target.dataset.cmd;
+      if (cmd) applyTouchCmd(cmd);
+    });
+  }
+  // Кнопка сворачивания меню (настройки): на узком экране и на тач
+  // настройки свёрнуты ПО УМОЛЧАНИЮ (CSS: .controls .ctl-extra {display:none}
+  // на max-width:480px и pointer:coarse), ⋯ разворачивает через .expanded.
+  // Видимость самой ⋯ — только CSS (см. index.html): на >480px+pointer:fine
+  // скрыта, иначе видна. Inline-стилей нет — они перебивали бы медиа-запросы.
+  const btnMenu = $('btnMenu');
+  if (btnMenu) {
+    btnMenu.addEventListener('click', () => {
+      const c = $('controls');
+      if (c) c.classList.toggle('expanded');
+    });
+  }
+}
+
+function applyTouchCmd(cmd) {
+  if (!game) return;
+  if (cmd === 'pause') { togglePause(); return; }
+  if (mode === 'pvp') return; // локальный ПвП — только клавиатура (ПК)
+  const g = game;
+  if (g.over || g.paused) return;
+  if (cmd === 'rotate') g.rotate();
+  else if (cmd === 'left') g.moveLeft();
+  else if (cmd === 'right') g.moveRight();
+  else if (cmd === 'soft') g.softDrop();
+  else if (cmd === 'hard') g.hardDrop();
+}
+
 function newGame() {
   const s = menuSettings();
   saveSettings(s);
@@ -91,6 +202,7 @@ function newGame() {
     : '←/→ — влево/вправо · ↓ — мягкое падение · ↑ — сброс · numpad 7/1 и , / . — поворот') : '';
   showMsg(msgEl, msgText, '');
   btnPause.textContent = 'Пауза (P)';
+  setupBackButton(); // BackButton: в игре — пауза/выход в меню, в меню скрыт
   render();
 }
 
@@ -245,5 +357,8 @@ sizeSel.addEventListener('change', () => saveSettings(menuSettings()));
 
 applySettingsToMenu(readSettings());
 newGame();
+bootstrapTelegram();   // ready/expand/disableVerticalSwipes, тема, safe area
+wireTouch();           // жесты на стакане + экранные кнопки + меню
+setupBackButton();     // в меню BackButton скрыт
 last = performance.now();
 raf = requestAnimationFrame(frame);
