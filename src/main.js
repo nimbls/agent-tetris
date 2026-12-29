@@ -5,6 +5,7 @@
 
 import { Game } from './game.js';
 import { fitBoardCanvas, drawBoard, drawNext, drawHud, showMsg, modeLabel } from './render2d.js';
+import { fitBoardCanvas3d, drawBoard3d, drawNext3d } from './render3d.js';
 
 const $ = (id) => document.getElementById(id);
 const boardEl = $('board'), nextEl = $('next'), ctx = boardEl.getContext('2d'), nctx = nextEl.getContext('2d');
@@ -67,8 +68,15 @@ function newGame() {
 
 function render() {
   if (!game) return;
-  drawBoard(ctx, game.board, game.piece);
-  drawNext(nctx, game.next);
+  if (game.dim === 3) {
+    fitBoardCanvas3d(boardEl, game.board);
+    drawBoard3d(ctx, game.board, game.piece);
+    drawNext3d(nctx, game.next);
+  } else {
+    fitBoardCanvas(boardEl, game.board);
+    drawBoard(ctx, game.board, game.piece);
+    drawNext(nctx, game.next);
+  }
   drawHud(elScore, elLevel, elLines, game);
   if (game.over) showMsg(msgEl, msgText, `Игра окончена. Счёт: ${game.score}. R — заново.`);
 }
@@ -85,18 +93,35 @@ function onKey(e) {
   if (!game) return;
   const k = e.key;
   // только соло-управление; повторы не глотаем, но дефолт (скролл) глушим
-  const handled = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ', 'Spacebar', 'x', 'X', 'p', 'P', 'r', 'R'].includes(k);
+  const handled = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ', 'Spacebar', 'x', 'X', 'p', 'P', 'r', 'R', 'q', 'Q', 'a', 'A', 'w', 'W', 'e', 'E', 'd', 'D', 'Shift'].includes(k);
   if (!handled) return;
   e.preventDefault();
   if (game.over && k !== 'r' && k !== 'R') return;
   if (k === 'r' || k === 'R') { newGame(); return; }
   if (k === 'p' || k === 'P') { togglePause(); return; }
   if (game.paused) return; // в паузе только P/R
-  if (k === 'ArrowLeft') game.moveLeft();
-  else if (k === 'ArrowRight') game.moveRight();
-  else if (k === 'ArrowDown') game.softDrop();
-  else if (k === 'ArrowUp' || k === 'x' || k === 'X') game.rotate();
-  else if (k === ' ' || k === 'Spacebar') game.hardDrop();
+  if (game.dim === 3) {
+    // 3D-управление: стрелки влево/вправо — по x, вверх/вниз — по z (глубина);
+    // Q/A — ось x, W/S — ось y, E/D — ось z (dir ±1); Shift — мягкое падение.
+    if (k === 'ArrowLeft') game.moveLeft();
+    else if (k === 'ArrowRight') game.moveRight();
+    else if (k === 'ArrowUp') game.moveIn();
+    else if (k === 'ArrowDown') game.moveOut();
+    else if (k === 'Shift') game.softDrop();
+    else if (k === 'q' || k === 'Q') game.rotate3('x', 1);
+    else if (k === 'a' || k === 'A') game.rotate3('x', -1);
+    else if (k === 'w' || k === 'W') game.rotate3('y', 1);
+    else if (k === 's' || k === 'S') game.rotate3('y', -1);
+    else if (k === 'e' || k === 'E') game.rotate3('z', 1);
+    else if (k === 'd' || k === 'D') game.rotate3('z', -1);
+    else if (k === ' ' || k === 'Spacebar') game.hardDrop();
+  } else {
+    if (k === 'ArrowLeft') game.moveLeft();
+    else if (k === 'ArrowRight') game.moveRight();
+    else if (k === 'ArrowDown') game.softDrop();
+    else if (k === 'ArrowUp' || k === 'x' || k === 'X') game.rotate();
+    else if (k === ' ' || k === 'Spacebar') game.hardDrop();
+  }
 }
 
 function togglePause() {

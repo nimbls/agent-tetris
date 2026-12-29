@@ -18,6 +18,17 @@ python3 -m http.server 8000
 node -e "require('http').createServer((q,r)=>{const u=decodeURI(q.url).split('?')[0],p=require('path').join(process.cwd(),u==='/'?'/index.html':u);require('fs').readFile(p,(e,d)=>{if(e){r.writeHead(404);r.end('not found');return;}r.writeHead(200,{'Content-Type':u.endsWith('.js')?'text/javascript':'text/html'});r.end(d);});}).listen(8000,()=>console.log('http://localhost:8000'));"
 ```
 
+## Управление
+
+2D: стрелки — сдвиг и мягкое падение, Up/X — поворот, Пробел — hard drop,
+P — пауза, R — рестарт.
+
+3D (изометрия): ←/→ — сдвиг по x, ↑/↓ — сдвиг по глубине (z),
+Q/A — поворот вокруг оси x, W/S — вокруг y, E/D — вокруг z (dir ±1),
+Shift — мягкое падение, Пробел — hard drop. Переключатель 2D/3D в меню
+запускает игру в выбранном режиме (3D — изометрический рендер, стакан
+получает глубину, очистка — полные горизонтальные слои).
+
 ## Проверки
 
 ```sh
