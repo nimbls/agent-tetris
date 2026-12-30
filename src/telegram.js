@@ -46,6 +46,17 @@ export const THEME_KEYS = {
   secondary_bg_color: '--t-bg-secondary',
 };
 
+// Цвет темы или запасной — чистая функция (лист 30, D5). vars — применённые
+// CSS-переменные (как из themeToCssVars/applyTheme: {'--t-bg': '#…', …}),
+// name — имя переменной ('--t-bg'), fallback — значение без темы.
+// Пустое/пробельное значение темы игнорируется (остаётся запасной) — вид
+// без темы не меняется. Не мутирует вход. Для теста (test/telegram.test.js).
+export function themeVar(vars, name, fallback) {
+  const v = vars && typeof vars === 'object' ? vars[name] : undefined;
+  if (typeof v === 'string' && v.trim() !== '') return v.trim();
+  return fallback;
+}
+
 export function defaultThemeParams() {
   return {
     bg_color: '#10141c',
@@ -70,8 +81,15 @@ export function themeToCssVars(themeParams) {
 }
 
 // Применить переменные на :root (DOM-слой, не чистая — обёртка над чистой).
+let lastThemeVars = null; // последние применённые переменные темы (для канваса, D5)
+
+export function appliedThemeVars() {
+  return lastThemeVars && typeof lastThemeVars === 'object' ? { ...lastThemeVars } : null;
+}
+
 export function applyTheme(themeParams) {
   const vars = themeToCssVars(themeParams);
+  lastThemeVars = vars;
   if (typeof document !== 'undefined' && document.documentElement) {
     for (const [k, v] of Object.entries(vars)) document.documentElement.style.setProperty(k, v);
   }

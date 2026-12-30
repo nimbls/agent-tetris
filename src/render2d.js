@@ -13,7 +13,10 @@ export { PAD };
 export function glassSize2d(board, cell = CELL) {
   return { w: board.w * cell + PAD * 2, h: board.h * cell + PAD * 2 };
 }
-const COL = {
+// Прежние зашитые цвета канваса — запасные значения, когда темы нет
+// (лист 30, D5): без темы вид остаётся прежним. Единственный источник для
+// canvasColors/col и для теста (test/render2d.test.js).
+export const COL_DEFAULTS = {
   bg: '#161d28',
   grid: '#263040',
   empty: '#1b2430',
@@ -23,6 +26,28 @@ const COL = {
   text: '#d7dce6',
   dim: '#8fa0b4',
 };
+// Какие цвета канваса берутся из CSS-переменных темы (остальные — запасные).
+const THEME_COL = { bg: '--t-bg', empty: '--t-bg-secondary', text: '--t-text' };
+
+// Применённые переменные темы для канваса (вызывает main.js после applyTheme).
+let canvasVars = null;
+export function applyCanvasTheme(vars) {
+  canvasVars = vars && typeof vars === 'object' ? vars : null;
+}
+
+// Цвета канваса: «цвет темы или запасной». Чистая функция (D5): с явным
+// vars не зависит от состояния модуля и не мутирует вход; без vars — текущие
+// применённые переменные (applyCanvasTheme), без них — прежние цвета.
+export function canvasColors(vars = null) {
+  const src = vars && typeof vars === 'object' ? vars : canvasVars;
+  const out = {};
+  for (const [k, fb] of Object.entries(COL_DEFAULTS)) {
+    const tv = THEME_COL[k];
+    out[k] = tv && src && typeof src[tv] === 'string' && src[tv].trim() !== '' ? src[tv].trim() : fb;
+  }
+  return out;
+}
+const col = (name) => canvasColors()[name];
 
 // Размер канваса под стакан board.w × board.h клеток.
 export function fitBoardCanvas(canvas, board, cell = CELL) {
@@ -32,26 +57,26 @@ export function fitBoardCanvas(canvas, board, cell = CELL) {
 }
 
 export function drawBoard(ctx, board, piece, cell = CELL) {
-  ctx.fillStyle = COL.bg;
+  ctx.fillStyle = col('bg');
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   const w = board.w, h = board.h;
   // сетка: пустые клетки (рисуются первыми, чтобы не затирать занятые)
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    if (!board.occupied(x, y, 0)) cellRect(ctx, x, y, COL.empty, true, cell);
+    if (!board.occupied(x, y, 0)) cellRect(ctx, x, y, col('empty'), true, cell);
   }
   // занятые клетки
   for (const k of board.cells) {
     const p = k.split(',');
-    cellRect(ctx, Number(p[0]), Number(p[1]), COL.block, false, cell);
+    cellRect(ctx, Number(p[0]), Number(p[1]), col('block'), false, cell);
   }
   // текущая фигура
   if (piece) {
     for (const c of board.pieceCells(piece)) {
-      cellRect(ctx, c[0], c[1], COL.piece, false, cell);
+      cellRect(ctx, c[0], c[1], col('piece'), false, cell);
     }
   }
   // рамка
-  ctx.strokeStyle = COL.grid;
+  ctx.strokeStyle = col('grid');
   ctx.lineWidth = 2;
   ctx.strokeRect(PAD - 1, PAD - 1, w * cell + 2, h * cell + 2);
 }
@@ -64,14 +89,14 @@ function cellRect(ctx, x, y, fill, gridOnly = false, cell = CELL) {
     ctx.fillStyle = fill;
     ctx.fillRect(px, py, s, s);
   }
-  ctx.fillStyle = COL.grid;
+  ctx.fillStyle = col('grid');
   ctx.fillRect(px + s - 1, py, 1, s);   // правая
   ctx.fillRect(px, py + s - 1, s, 1);   // нижняя
 }
 
 // Лист 7: отрисовка массива занятых клеток (снимок соперника из state) —
 // уменьшенный стакан соперника рисуется тем же цветом блока. Чистая функция.
-export function drawCells(ctx, cells, cellPx = CELL, color = COL.block) {
+export function drawCells(ctx, cells, cellPx = CELL, color = col('block')) {
   ctx.save();
   ctx.translate(PAD, PAD);
   for (const c of cells) {
@@ -85,7 +110,7 @@ export function drawCells(ctx, cells, cellPx = CELL, color = COL.block) {
 }
 
 export function drawNext(ctx, next, cell = CELL) {
-  ctx.fillStyle = COL.bg;
+  ctx.fillStyle = col('bg');
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   if (!next) return;
   const size = next.length;
@@ -94,7 +119,7 @@ export function drawNext(ctx, next, cell = CELL) {
   for (const c of next) {
     const px = offX + c[0] * cell + 1;
     const py = offY + c[1] * cell + 1;
-    ctx.fillStyle = COL.next;
+    ctx.fillStyle = col('next');
     ctx.fillRect(px, py, cell - 2, cell - 2);
   }
 }

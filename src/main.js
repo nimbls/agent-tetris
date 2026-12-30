@@ -5,10 +5,10 @@
 
 import { Game } from './game.js';
 import { Versus } from './versus.js';
-import { fitBoardCanvas, drawBoard, drawNext, drawHud, showMsg, CELL, drawCells } from './render2d.js';
+import { fitBoardCanvas, drawBoard, drawNext, drawHud, showMsg, CELL, drawCells, applyCanvasTheme } from './render2d.js';
 import { fitBoardCanvas3d, drawBoard3d, drawNext3d, pieceArrows, ISO_CELL } from './render3d.js';
 import { isHandledKey, isKeyupReset } from './keys.js';
-import { bootstrapTelegram, hideBackButton, showBackButton, onBack, isTelegram, currentRoom, openInviteLink } from './telegram.js';
+import { bootstrapTelegram, hideBackButton, showBackButton, onBack, isTelegram, currentRoom, openInviteLink, appliedThemeVars } from './telegram.js';
 import { recognizeGestures } from './touch.js';
 import { nextView, screenToWorld, screenAxisToWorld } from './camera.js';
 import { hitTestArrows, drawGlyph, GLYPH_R } from './arrows.js';
@@ -674,6 +674,7 @@ applySettingsToMenu(readSettings());
 if (btnInvite) btnInvite.disabled = true;
 newGame();
 bootstrapTelegram();   // ready/expand/disableVerticalSwipes, тема, safe area
+applyCanvasTheme(appliedThemeVars()); // D5: канвас берёт цвета темы (--t-bg/--t-bg-secondary/--t-text), запасные — прежние
 wireTouch();           // жесты на стакане + экранные кнопки + меню
 setupBackButton();     // в меню BackButton скрыт
 last = performance.now();

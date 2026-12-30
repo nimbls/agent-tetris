@@ -7,6 +7,8 @@ import {
   themeToCssVars,
   defaultThemeParams,
   applyTheme,
+  themeVar,
+  appliedThemeVars,
   roomFromInitData,
   parseSearch,
   ROOM_ID_RE,
@@ -137,4 +139,36 @@ test('вне Telegram: подписка themeChanged не падает и не �
   assert.equal(subscribeThemeChanged(() => { called++; }), true);
   assert.equal(unsubscribeThemeChanged(() => { called++; }), true);
   assert.equal(called, 0); // вне Telegram событие не приходит
+});
+
+// --- D5: «цвет темы или запасной» (чистая функция) ---------------------------
+
+test('themeVar: цвет темы берётся, запасной — когда темы нет (D5)', () => {
+  assert.equal(themeVar({ '--t-bg': '#0f1117' }, '--t-bg', '#10141c'), '#0f1117');
+  assert.equal(themeVar({ '--t-text': '#ffffff' }, '--t-text', '#d7dce6'), '#ffffff');
+  assert.equal(themeVar(null, '--t-bg', '#10141c'), '#10141c');          // без темы — запасной
+  assert.equal(themeVar({}, '--t-bg', '#10141c'), '#10141c');            // переменной нет — запасной
+  assert.equal(themeVar({ '--t-hint': '   ' }, '--t-hint', '#8fa0b4'), '#8fa0b4'); // пробелы — запасной
+});
+
+test('themeVar: не мутирует вход и не зависит от состояния', () => {
+  const vars = { '--t-bg': '#0f1117' };
+  const a = themeVar(vars, '--t-bg', '#10141c');
+  const b = themeVar(vars, '--t-bg', '#10141c');
+  assert.equal(a, b);
+  assert.deepEqual(vars, { '--t-bg': '#0f1117' });
+});
+
+test('applyTheme: применённые переменные доступны через appliedThemeVars (D5)', () => {
+  const vars = applyTheme({ bg_color: '#0f1117', text_color: '#ffffff', button_color: '#2f6fdb' });
+  assert.equal(vars['--t-bg'], '#0f1117');
+  const got = appliedThemeVars();
+  assert.equal(got['--t-bg'], '#0f1117');
+  assert.equal(got['--t-text'], '#ffffff');
+  assert.equal(got['--t-button'], '#2f6fdb');
+  // без темы — дефолты тёмной темы (вид прежний), и они же в appliedThemeVars
+  applyTheme(null);
+  const def = defaultThemeParams();
+  assert.equal(appliedThemeVars()['--t-bg'], def.bg_color);
+  assert.equal(appliedThemeVars()['--t-bg-secondary'], def.secondary_bg_color);
 });
