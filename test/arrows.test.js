@@ -224,3 +224,94 @@ test('drawGlyph использует arrowShape с off=0 и GLYPH_R: струк�
     }
   }
 });
+
+// --- D6: размер и положение стрелок (крупнее, вне фигуры, подписи читаются) --
+
+import { projectView, ISO_CELL } from '../src/iso.js';
+
+// Худший случай габаритов фигуры на экране: 4 клетки в ряд вдоль x или вдоль z
+// (максимальный вынос клетки от центра фигуры ~2 клетки по оси).
+function worstCaseLayouts() {
+  const cell = ISO_CELL;
+  const rows = [
+    [[0, 0, 0], [1, 0, 0], [2, 0, 0], [3, 0, 0]], // ряд вдоль x
+    [[0, 0, 0], [0, 0, 1], [0, 0, 2], [0, 0, 3]], // ряд вдоль z
+  ];
+  return rows.map((cells) => {
+    const corners = [];
+    for (const c of cells) for (const dx of [0, 1]) for (const dy of [0, 1]) for (const dz of [0, 1]) corners.push([c[0] + dx, c[1] + dy, c[2] + dz]);
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, sx = 0, sy = 0, n = 0;
+    for (const c of cells) {
+      const p = projectView(c[0] + 0.5, c[1] + 0.5, c[2] + 0.5, cell, 0);
+      sx += p.x; sy += p.y; n++;
+    }
+    for (const [x, y, z] of corners) {
+      const p = projectView(x, y, z, cell, 0);
+      if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+    }
+    const center = { x: sx / n, y: sy / n };
+    const bbox = { minX, maxX, minY, maxY };
+    return { center, bbox, cells };
+  });
+}
+
+function distPt(a, b) { return Math.hypot(b.x - a.x, b.y - a.y); }
+
+// Ближайшая точка прямоугольника к p (clamp).
+function closestBbox(p, bbox) {
+  return { x: Math.max(bbox.minX, Math.min(bbox.maxX, p.x)), y: Math.max(bbox.minY, Math.min(bbox.maxY, p.y)) };
+}
+
+function labelPos(s) {
+  const d = axisDir(s.axis);
+  const p = { x: -d.y, y: d.x };
+  return { x: s.c.x + p.x * (s.r + 14) * s.dir, y: s.c.y + p.y * (s.r + 14) * s.dir };
+}
+
+test('D6: ARROW_R крупнее 13 px (было 13)', () => {
+  assert.ok(ARROW_R > 13, `ARROW_R = ${ARROW_R}, ожидалось > 13`);
+});
+
+test('D6: стрелки целиком вне габаритов фигуры (кольцо и наконечник не пересекают bbox)', () => {
+  const ring = ARROW_R + ARROW_THICK / 2;
+  for (const { center, bbox } of worstCaseLayouts()) {
+    const lay = layoutArrows(center, { r: ARROW_R, off: ARROW_LEN });
+    for (const s of lay) {
+      const cl = closestBbox(s.c, bbox);
+      assert.ok(distPt(s.c, cl) >= ring + 1, `${s.axis}/${s.dir}: кольцо заходит на фигуру (до bbox ${distPt(s.c, cl).toFixed(2)} < ${ring + 1})`);
+      const tipCl = closestBbox(s.tip, bbox);
+      assert.ok(distPt(s.tip, tipCl) >= 0.5 || !(s.tip.x >= bbox.minX && s.tip.x <= bbox.maxX && s.tip.y >= bbox.minY && s.tip.y <= bbox.maxY),
+        `${s.axis}/${s.dir}: наконечник внутри фигуры`);
+    }
+  }
+});
+
+test('D6: подписи клавиш вне фигуры и не слипаются (попарное расстояние ≥ 24)', () => {
+  const MIN_GAP = 24; // 13px шрифт: ширина подписи < 16px, 24px между центрами — не слипаются
+  for (const { center, bbox } of worstCaseLayouts()) {
+    const lay = layoutArrows(center, { r: ARROW_R, off: ARROW_LEN });
+    const labels = lay.map((s) => ({ s, p: labelPos(s) }));
+    for (const { s, p } of labels) {
+      const cl = closestBbox(p, bbox);
+      assert.ok(distPt(p, cl) >= 4, `${s.axis}/${s.dir}: подпись на фигуре`);
+    }
+    for (let i = 0; i < labels.length; i++) {
+      for (let j = i + 1; j < labels.length; j++) {
+        const d = distPt(labels[i].p, labels[j].p);
+        assert.ok(d >= MIN_GAP, `подписи ${labels[i].s.axis}/${labels[i].s.dir} и ${labels[j].s.axis}/${labels[j].s.dir} слиплись: ${d.toFixed(2)} < ${MIN_GAP}`);
+      }
+    }
+  }
+});
+
+test('D6: стрелки не перекрывают друг друга (кольца соседних стрелок не пересекаются)', () => {
+  const lay = layoutArrows({ x: 160, y: 200 }, { r: ARROW_R, off: ARROW_LEN });
+  const ring = ARROW_R + ARROW_THICK / 2;
+  for (let i = 0; i < lay.length; i++) {
+    for (let j = i + 1; j < lay.length; j++) {
+      const d = distPt(lay[i].c, lay[j].c);
+      assert.ok(d >= 2 * ring + 2, `стрелки ${lay[i].axis}/${lay[i].dir} и ${lay[j].axis}/${lay[j].dir} перекрываются: центры ${d.toFixed(2)} < ${2 * ring + 2}`);
+    }
+  }
+});
