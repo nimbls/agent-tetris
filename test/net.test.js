@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  NET_FINISH_TEXT, netFinishText,
   roomSocketUrl, createRoomId, parseMessage, serializeMessage, rngPieceProvider,
   NetClient, STATE_INTERVAL_MS, NET_ERROR_TEXT, CLIENT_ROOM_ID_RE,
 } from '../src/net.js';
@@ -344,4 +345,40 @@ test('net: CLIENT_ROOM_ID_RE — 8 символов A-Za-z0-9; серверны�
   assert.ok(!CLIENT_ROOM_ID_RE.test('Ab9d2X'));   // 7
   assert.ok(!CLIENT_ROOM_ID_RE.test('Ab9d2Xq1!')); // 9 с мусором
   assert.ok(!CLIENT_ROOM_ID_RE.test('Ab_9d2Xq1')); // подчёркивание клиент не генерит
+});
+
+test('net: одна шкала времени — tick(now) и sendState(force, now) не смешиваются с Date.now', () => {
+  const { c, socket } = clientWithFake();
+  c.connect(); socket.onopen();
+  let count = 0;
+  c.stateProvider = () => ({ grid: ['0,0,0'], score: ++count, lines: 0 });
+  c.tick(100000); // шкала rAF: отправлен state (count=1), lastStateAt=lastTickAt=100000
+  assert.equal(stateMsgs(socket.sends).length, 1);
+  c.sendState([], 9, 0, true); // force-снимок из onLock без now — та же шкала (lastTickAt), не Date.now
+  assert.equal(stateMsgs(socket.sends).length, 2);
+  assert.equal(c.lastStateAt, 100000); // force не увёл lastStateAt в чужую шкалу
+  c.tick(100000 + 10); // рано — не отправляется
+  assert.equal(stateMsgs(socket.sends).length, 2);
+  c.tick(100000 + STATE_INTERVAL_MS); // пора — отправлен (count=2)
+  assert.equal(stateMsgs(socket.sends).length, 3);
+  assert.equal(stateMsgs(socket.sends)[2].score, 2);
+});
+
+test('net: sendState без шкалы от игрового цикла (lastTickAt пуст, now не передан) не шлёт и не падает', () => {
+  const { c, socket } = clientWithFake();
+  c.connect(); socket.onopen();
+  assert.equal(c.sendState([], 0, 0, true), false);
+  assert.equal(c.sendState([], 0, 0, false), false);
+  assert.equal(socket.sends.length, 1); // только join, state не уходил
+});
+
+test('net: NET_FINISH_TEXT/netFinishText — победа, поражение, стакан, комната заполнена', () => {
+  assert.ok(NET_FINISH_TEXT.win.includes('Победа'));
+  assert.ok(NET_FINISH_TEXT.lose.includes('Поражение'));
+  assert.ok(NET_FINISH_TEXT.over.includes('Стакан заполнен'));
+  assert.ok(NET_FINISH_TEXT.room_full.includes('Комната заполнена'));
+  assert.equal(netFinishText('win'), NET_FINISH_TEXT.win);
+  assert.equal(netFinishText('lose'), NET_FINISH_TEXT.lose);
+  assert.equal(netFinishText('room_full'), NET_FINISH_TEXT.room_full);
+  assert.equal(netFinishText('нет такой причины'), NET_FINISH_TEXT.close); // запасной вариант
 });

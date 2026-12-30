@@ -167,7 +167,6 @@ export class Game {
   lockAndSpawn() {
     if (!this.piece) return false;
     this.board.lock(this.piece);
-    if (this.onLock) this.onLock(this.piece);
     if (this.garbageQueue > 0) {
       const n = this.garbageQueue;
       this.garbageQueue = 0;
@@ -180,6 +179,9 @@ export class Game {
       this.level = 1 + Math.floor(this.lines / 10);
       if (this.onClear) this.onClear(cleared);
     }
+    // Снимок состояния (сетевой onLock) — ПОСЛЕ очистки рядов и обновления
+    // score/lines: соперник получает стакан без полных рядов и актуальный счёт.
+    if (this.onLock) this.onLock(this.piece);
     this.piece = null;
     this.spawn();
     return true;

@@ -200,3 +200,19 @@ test('Game: move не мутирует фигуру при отказе (упо�
   for (let i = 0; i < 20; i++) g.moveLeft();
   assert.deepEqual(g.piece.cells, before); // клетки не мутировали
 });
+test('Game: onLock вызывается ПОСЛЕ очистки рядов (снимок без полных рядов, актуальные score/lines)', () => {
+  const g = new Game({ rng: rngFirst, width: 4, height: 5 });
+  fillRows(g.board, [4]); // ряд y=4 полный
+  let lockLines = null;
+  let lockCells = null;
+  g.onLock = () => {
+    lockLines = g.lines; // счётчик на момент вызова onLock (до этого был 0)
+    lockCells = [...g.board.cells]; // снимок стакана на момент onLock
+  };
+  g.piece = { cells: [[0, 0]], x: 0, y: 4, z: 0 }; // клетка поверх полного ряда
+  g.lockAndSpawn();
+  assert.equal(lockLines, 1); // lines обновлены до вызова onLock (не «старые» 0)
+  assert.ok(lockCells.every((k) => !k.endsWith(',4'))); // полный ряд уже очищен в снимке
+  assert.equal(g.lines, 1);
+  assert.equal(g.score, 100); // scoreFor(1, 1)
+});

@@ -90,6 +90,25 @@ export const NET_ERROR_TEXT = {
   close: 'Соединение с комнатой разорвано — поражение (переподключения нет).',
 };
 
+// Финальные сообщения сетевого матча (spec: «Победа!»/«Поражение»/«Комната
+// заполнена»). kind: 'win' | 'lose' | 'over' (стакан заполнен) | 'room_full' |
+// 'bad_message' | 'socket_error' | 'close' (обрыв без явной причины).
+export const NET_FINISH_TEXT = {
+  win: 'Победа! Вы выиграли сетевой матч.',
+  lose: 'Поражение — соперник выиграл.',
+  over: 'Стакан заполнен. R — заново от того же seed.',
+  room_full: 'Комната заполнена — в ней уже двое (room_full).',
+  bad_message: 'Некорректное сообщение от сервера (bad_message).',
+  socket_error: 'Сетевая ошибка — соединение с комнатой потеряно.',
+  close: 'Соединение с комнатой разорвано — поражение (переподключения нет).',
+};
+
+// Чистый выбор финального сообщения по причине завершения (одна точка
+// правды для result/error/close и перерисовки render при gameOver).
+export function netFinishText(kind) {
+  return NET_FINISH_TEXT[kind] || NET_FINISH_TEXT.close;
+}
+
 export class NetClient {
   constructor({ roomId, workerUrl = WORKER_URL, name = 'player', size, dim, socket = null, handlers = {}, stateProvider = null } = {}) {
     this.roomId = roomId;
@@ -107,7 +126,8 @@ export class NetClient {
     this.matchSize = size;           // из joined (матч задаёт первый игрок)
     this.matchDim = dim;
     this.opponent = { grid: null, score: 0, lines: 0 };
-    this.lastStateAt = -Infinity;    // время последней отправки state (мс)
+    this.lastStateAt = -Infinity;    // время последней отправки state (мс, шкала rAF из tick)
+    this.lastTickAt = null;          // последнее время, переданное tick (шкала игрового цикла)
     this.pendingState = null;        // последний отложенный снимок
     this.ended = false;              // result/close — комната закрыта, тики не шлют
   }
@@ -158,8 +178,12 @@ export class NetClient {
 
   // Отправить state: force=true — немедленно (после фиксации фигуры),
   // иначе — не чаще STATE_INTERVAL_MS (лишний снимок копится в pendingState).
-  sendState(grid, score, lines, force = false, now = Date.now()) {
+  // now — время из шкалы игрового цикла (rAF, main.js: frame → net.tick(now));
+  // по умолчанию — последнее время, переданное tick. Две шкалы (Date.now()
+  // против rAF) не смешиваются: без шкалы от игрового цикла снимок не шлётся.
+  sendState(grid, score, lines, force = false, now = this.lastTickAt) {
     if (this.ended || !this.connected) return false;
+    if (now === null || now === undefined) return false; // нет шкалы от игрового цикла
     if (force) {
       this.pendingState = null;
       this.lastStateAt = now;
@@ -175,8 +199,11 @@ export class NetClient {
   }
 
   // Тик игрового цикла: шлёт текущий снимок по интервалу (5 раз/с).
-  tick(now = Date.now()) {
+  // now — rAF-время из main.js:frame (единственная шкала времени снимка).
+  tick(now = this.lastTickAt) {
     if (this.ended || !this.connected || !this.stateProvider) return false;
+    if (now === null || now === undefined) return false;
+    this.lastTickAt = now;
     if (now - this.lastStateAt >= STATE_INTERVAL_MS) {
       const s = this.stateProvider();
       return this.sendState(s.grid, s.score, s.lines, false, now);
@@ -255,4 +282,4 @@ export class NetClient {
   }
 }
 
-export default { roomSocketUrl, createRoomId, parseMessage, serializeMessage, rngPieceProvider, NetClient, STATE_INTERVAL_MS, NET_ERROR_TEXT, CLIENT_ROOM_ID_RE };
+export default { roomSocketUrl, createRoomId, parseMessage, serializeMessage, rngPieceProvider, NetClient, STATE_INTERVAL_MS, NET_ERROR_TEXT, NET_FINISH_TEXT, netFinishText, CLIENT_ROOM_ID_RE };
