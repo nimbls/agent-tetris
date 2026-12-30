@@ -15,6 +15,7 @@ import { nextView, screenToWorld, screenAxisToWorld } from './camera.js';
 import { hitTestArrows, drawGlyph, GLYPH_R } from './arrows.js';
 import { getBest, refreshBest, setBest } from './records.js';
 import { NetClient, createRoomId, rngPieceProvider, NET_ERROR_TEXT, NET_FINISH_TEXT, netFinishText } from './net.js';
+import { resultText } from './result-text.js';
 import { fitGlass, TOUCH_BTNS_2D, TOUCH_BTNS_3D } from './layout.js';
 
 const $ = (id) => document.getElementById(id);
@@ -352,12 +353,12 @@ const netHandlers = {
     const you = net ? net.you : null;
     const win = you !== null && msg.winner !== undefined && msg.winner === you;
     netFinishKind = win ? 'win' : 'lose'; // результат не затирается последующей перерисовкой/close
-    netShow(netFinishText(netFinishKind));
+    netShow(resultText({ mode: 'net', outcome: netFinishKind }));
     netSetStatus('');
   },
   error: (msg) => {
     if (netFinishKind !== 'win' && netFinishKind !== 'lose') netFinishKind = msg.reason || 'bad_message';
-    const t = netFinishText(netFinishKind);
+    const t = resultText({ mode: 'net', outcome: netFinishKind });
     netShow(t);
     netSetStatus(t);
   },
@@ -366,7 +367,7 @@ const netHandlers = {
     if (game) game.over = true;
     if (!netFinishKind) { // close не перебивает явную причину (result или error room_full — D9)
       netFinishKind = 'close';
-      netShow(netFinishText('close'));
+      netShow(resultText({ mode: 'net', outcome: 'close' }));
     }
     netSetStatus('Соединение с комнатой разорвано.');
   },
@@ -518,7 +519,7 @@ function render() {
       if (elLevel2) elLevel2.textContent = opponent ? String(1 + Math.floor((opponent.lines || 0) / 10)) : '—';
       if (elBest2) elBest2.textContent = '—';
       hint2.textContent = opponent ? `Соперник · счёт ${opponent.score} · линии ${opponent.lines}` : 'Ожидание соперника…';
-      if (g.gameOver) showMsg(msgEl, msgText, netFinishText(netFinishKind || 'over'));
+      if (g.gameOver) showMsg(msgEl, msgText, resultText({ mode: 'net', outcome: netFinishKind }));
     }
   } else {
     const g = game;
