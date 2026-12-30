@@ -7,6 +7,7 @@ import { Game } from './game.js';
 import { Versus } from './versus.js';
 import { fitBoardCanvas, drawBoard, drawNext, drawHud, showMsg, CELL, drawCells } from './render2d.js';
 import { fitBoardCanvas3d, drawBoard3d, drawNext3d, pieceArrows, ISO_CELL } from './render3d.js';
+import { isHandledKey, isKeyupReset } from './keys.js';
 import { bootstrapTelegram, hideBackButton, showBackButton, onBack, isTelegram, currentRoom, openInviteLink } from './telegram.js';
 import { recognizeGestures } from './touch.js';
 import { nextView, screenToWorld, screenAxisToWorld } from './camera.js';
@@ -578,6 +579,8 @@ function pvpKeys(k, g1, g2) {
     if (k === 'ArrowUp') return g2.hardDrop();
   }
   if (g2.dim === 3) {
+    if (k === 'q' || k === 'Q') { pressedArrow = { axis: 'z', dir: 1 }; camTurn(g2, 'z', 1); }
+    if (k === 'e' || k === 'E') { pressedArrow = { axis: 'z', dir: -1 }; camTurn(g2, 'z', -1); }
     if (k === 'Home' || k === '7' || k === ',') return camTurn(g2, 'y', 1);
     if (k === 'End' || k === '1' || k === '.') return camTurn(g2, 'y', -1);
     if (k === 'PageUp' || k === '9' || k === '/') return camTurn(g2, 'x', 1);
@@ -592,9 +595,7 @@ function pvpKeys(k, g1, g2) {
 function onKey(e) {
   if (!game) return;
   const k = e.key;
-  const handled = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ', 'Spacebar', 'p', 'P', 'r', 'R', 'Enter', 'PageUp', 'PageDown', '9', '3',
-    'a', 'A', 'd', 'D', 's', 'S', 'w', 'W', 'f', 'F', 't', 'T', 'g', 'G', 'Shift',
-    '0', '1', '7', ',', '.', '/', 'Home', 'End', 'Insert', 'Delete', 'z', 'Z', 'c', 'C'].includes(k);
+  const handled = isHandledKey(k);
   if (!handled) return;
   e.preventDefault();
   if (k === 'z' || k === 'Z') { view = nextView(view, -1); render(); return; } // против часовой
@@ -649,7 +650,7 @@ function togglePause() {
 document.addEventListener('keydown', onKey);
 document.addEventListener('keyup', (e) => {
   const k = (e.key || '').toLowerCase();
-  if (['q','a','w','s','e','d','r','f','t','g'].includes(k)) { pressedArrow = null; render(); }
+  if (isKeyupReset(k)) { pressedArrow = null; render(); }
 });
 btnNew.addEventListener('click', newGame);
 btnPause.addEventListener('click', togglePause);
