@@ -5,6 +5,14 @@
 const CELL = 25;            // px на клетку
 export { CELL };
 const PAD = 4;              // поля вокруг стакана
+export { PAD };
+
+// Размер канваса под стакан board.w × board.h клеток при клетке cell px
+// (2D-проекция, без вида камеры). Чистая функция — для вписывания в вьюпорт
+// (src/layout.js) и теста (test/layout.test.js).
+export function glassSize2d(board, cell = CELL) {
+  return { w: board.w * cell + PAD * 2, h: board.h * cell + PAD * 2 };
+}
 const COL = {
   bg: '#161d28',
   grid: '#263040',
@@ -17,40 +25,41 @@ const COL = {
 };
 
 // Размер канваса под стакан board.w × board.h клеток.
-export function fitBoardCanvas(canvas, board) {
-  canvas.width = board.w * CELL + PAD * 2;
-  canvas.height = board.h * CELL + PAD * 2;
+export function fitBoardCanvas(canvas, board, cell = CELL) {
+  const g = glassSize2d(board, cell);
+  canvas.width = g.w;
+  canvas.height = g.h;
 }
 
-export function drawBoard(ctx, board, piece) {
+export function drawBoard(ctx, board, piece, cell = CELL) {
   ctx.fillStyle = COL.bg;
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   const w = board.w, h = board.h;
   // сетка: пустые клетки (рисуются первыми, чтобы не затирать занятые)
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    if (!board.occupied(x, y, 0)) cellRect(ctx, x, y, COL.empty, true);
+    if (!board.occupied(x, y, 0)) cellRect(ctx, x, y, COL.empty, true, cell);
   }
   // занятые клетки
   for (const k of board.cells) {
     const p = k.split(',');
-    cellRect(ctx, Number(p[0]), Number(p[1]), COL.block);
+    cellRect(ctx, Number(p[0]), Number(p[1]), COL.block, false, cell);
   }
   // текущая фигура
   if (piece) {
     for (const c of board.pieceCells(piece)) {
-      cellRect(ctx, c[0], c[1], COL.piece);
+      cellRect(ctx, c[0], c[1], COL.piece, false, cell);
     }
   }
   // рамка
   ctx.strokeStyle = COL.grid;
   ctx.lineWidth = 2;
-  ctx.strokeRect(PAD - 1, PAD - 1, w * CELL + 2, h * CELL + 2);
+  ctx.strokeRect(PAD - 1, PAD - 1, w * cell + 2, h * cell + 2);
 }
 
-function cellRect(ctx, x, y, fill, gridOnly = false) {
-  const px = PAD + x * CELL + 1;
-  const py = PAD + y * CELL + 1;
-  const s = CELL - 2;
+function cellRect(ctx, x, y, fill, gridOnly = false, cell = CELL) {
+  const px = PAD + x * cell + 1;
+  const py = PAD + y * cell + 1;
+  const s = cell - 2;
   if (!gridOnly) {
     ctx.fillStyle = fill;
     ctx.fillRect(px, py, s, s);
@@ -75,18 +84,18 @@ export function drawCells(ctx, cells, cellPx = CELL, color = COL.block) {
   ctx.restore();
 }
 
-export function drawNext(ctx, next) {
+export function drawNext(ctx, next, cell = CELL) {
   ctx.fillStyle = COL.bg;
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   if (!next) return;
   const size = next.length;
-  const offX = Math.floor((ctx.canvas.width - size * CELL) / 2);
-  const offY = Math.floor((ctx.canvas.height - size * CELL) / 2);
+  const offX = Math.floor((ctx.canvas.width - size * cell) / 2);
+  const offY = Math.floor((ctx.canvas.height - size * cell) / 2);
   for (const c of next) {
-    const px = offX + c[0] * CELL + 1;
-    const py = offY + c[1] * CELL + 1;
+    const px = offX + c[0] * cell + 1;
+    const py = offY + c[1] * cell + 1;
     ctx.fillStyle = COL.next;
-    ctx.fillRect(px, py, CELL - 2, CELL - 2);
+    ctx.fillRect(px, py, cell - 2, cell - 2);
   }
 }
 

@@ -28,8 +28,14 @@
     #hud { font-size: 12px; line-height: 1.4; min-width: 0; width: 100%; }
     #hud .big { font-size: 18px; }
     #board, #board2 { max-width: 100%; height: auto; }
+    #next, #next2 { max-width: 96px; max-height: 96px; } /* D4: «Следующая фигура» не раздувает HUD на телефоне (src/layout.js: HUD_NEXT_H) */
     #touchBtns { order: 2; width: 100%; }
     #msg { position: fixed; inset: 0; }
+  }
+  /* D4: подсказка клавиатуры (раскладка клавиш) на телефоне не нужна — скрыта.
+     #netStatus (тоже .hint) не трогаем: это статус соединения, не клавиатура. */
+  @media (max-width: 480px), (pointer: coarse) {
+    #hint1, #hint2 { display: none; }
   }
   /* На тач-устройствах (pointer: coarse) — то же компактное меню по умолчанию,
      даже если ширина больше 480px (планшеты в режиме курсора не трогаем) */
