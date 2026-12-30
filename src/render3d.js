@@ -11,6 +11,7 @@ import {
 } from './arrows.js';
 
 const PAD = 8;
+export { PAD };
 const COL = {
   bg: '#161d28',
   well: '#263040',      // каркас стакана
@@ -46,7 +47,7 @@ function boardBounds3d(board, cell, view) {
 // стрелки (дуга + наконечник + подпись) от центра фигуры — длина оси
 // drawAxisLine: ARROW_LEN + ARROW_R + HEAD_L + 6. Симметричный запас по всем
 // сторонам, чтобы размер канваса не зависел от положения фигуры (не дёргался).
-const arrowMargin3d = () => ARROW_LEN + ARROW_R + HEAD_L + 6;
+export const arrowMargin3d = () => ARROW_LEN + ARROW_R + HEAD_L + 6;
 
 // Смещение начала координат, чтобы весь стакан (x in [0,w], z in [0,d],
 // y in [0,h]) попадал в канвас при любом виде: левый верхний угол ограничивающего
@@ -63,12 +64,21 @@ export function origin3d(board, cell = ISO_CELL, view = 0) {
 
 // Размер канваса под стакан: ограничивающий прямоугольник проекции стакана для
 // данного вида + поля PAD и запас под стрелки (arrowMargin3d) по периметру
-// (+4 по высоте на толщину штрихов).
-export function fitBoardCanvas3d(canvas, board, cell = ISO_CELL, view = 0) {
+// (+4 по высоте на толщину штрихов). Чистая функция — для вписывания в вьюпорт
+// (src/layout.js) и теста (test/layout.test.js).
+export function glassSize3d(board, cell = ISO_CELL, view = 0) {
   const b = boardBounds3d(board, cell, view);
   const m = arrowMargin3d();
-  canvas.width = Math.ceil(b.maxX - b.minX) + (PAD + m) * 2;
-  canvas.height = Math.ceil(b.maxY - b.minY) + (PAD + m) * 2 + 4;
+  return {
+    w: Math.ceil(b.maxX - b.minX) + (PAD + m) * 2,
+    h: Math.ceil(b.maxY - b.minY) + (PAD + m) * 2 + 4,
+  };
+}
+
+export function fitBoardCanvas3d(canvas, board, cell = ISO_CELL, view = 0) {
+  const g = glassSize3d(board, cell, view);
+  canvas.width = g.w;
+  canvas.height = g.h;
 }
 
 // Углы куба (x,y,z — абсолютные координаты клетки, cell — размер клетки,
