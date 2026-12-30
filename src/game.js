@@ -91,6 +91,11 @@ export class Game {
     cand.x = this.piece.x + dx;
     cand.y = this.piece.y + dy;
     cand.z = (this.piece.z || 0) + (dz || 0);
+    // cx — абсолютный якорь поворота (D12): двигается вместе с фигурой,
+    // иначе после сдвига/падения поворот вернёт фигуру к месту появления.
+    cand.cx = this.piece.cx
+      ? [this.piece.cx[0] + dx, this.piece.cx[1] + dy, (this.piece.cx[2] || 0) + (dz || 0)]
+      : undefined;
     if (this.board.collides(cand)) return false;
     this.piece = cand;
     return true;
@@ -132,7 +137,8 @@ export class Game {
       x: this.piece.x,
       y: this.piece.y + d,
       z: this.piece.z || 0,
-      cx: this.piece.cx ? this.piece.cx.map((v) => v) : undefined,
+      // cx — абсолютный якорь поворота (D12): падение двигает его вместе с фигурой.
+      cx: this.piece.cx ? [this.piece.cx[0], this.piece.cx[1] + d, this.piece.cx[2] || 0] : undefined,
     };
     return this.lockAndSpawn();
   }
