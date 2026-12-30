@@ -42,6 +42,46 @@ test('D4: 3D при 390×844 — для всех видов 0–3 стакан +
   }
 });
 
+// Критерий готовности D4/D13: на ПК при окне 1280×800 (кнопок нет — #touchBtns
+// скрыт, pointer:coarse не матчит) клетка не меньше прежней: CELL в 2D,
+// в 3D — не меньше фактической до правки (11; ISO_CELL=24 физически не влезает:
+// канвас 6×12 при 24 px = 678 px высоты + шапка 73 + поля 20 + HUD ≥ 90 > 800).
+test('D13: ПК 1280×800 без кнопок — 2D клетка ≥ CELL, 3D ≥ прежней, сумма ≤ окна, канвас не шире доступной', () => {
+  const PCW = 1280, PCH = 800;
+  const maxW = PCW - 2 * (6 + 4);
+  const f2 = fitGlass({ dim: 2, viewW: PCW, viewH: PCH, nBtns: 0, hudH: 90, touchH: 0, cols: 10, rows: 20 });
+  assert.ok(f2.cell >= CELL, `ПК 2D: клетка ${f2.cell} меньше CELL ${CELL}`);
+  assert.ok(f2.canvasW <= maxW, `ПК 2D: канвас ${f2.canvasW} шире доступной ${maxW}`);
+  assert.ok(f2.glassH + f2.hudH + f2.touchH <= PCH, `ПК 2D: сумма ${f2.glassH + f2.hudH + f2.touchH} > ${PCH}`);
+  assert.ok(f2.totalH <= PCH, `ПК 2D: вся колонка ${f2.totalH} > ${PCH}`);
+  assert.equal(f2.touchH, 0); // на ПК кнопок в стеке нет — измеренная высота 0
+  for (let view = 0; view < 4; view++) {
+    const f3 = fitGlass({ dim: 3, viewW: PCW, viewH: PCH, nBtns: 0, hudH: 90, touchH: 0, w: 6, h: 12, d: 4, view });
+    assert.ok(f3.cell >= 11, `ПК 3D view ${view}: клетка ${f3.cell} меньше прежней (11)`);
+    assert.ok(f3.canvasW <= maxW, `ПК 3D view ${view}: канвас ${f3.canvasW} шире доступной ${maxW}`);
+    assert.ok(f3.glassH + f3.hudH + f3.touchH <= PCH, `ПК 3D view ${view}: сумма ${f3.glassH + f3.hudH + f3.touchH} > ${PCH}`);
+    assert.ok(f3.totalH <= PCH, `ПК 3D view ${view}: вся колонка ${f3.totalH} > ${PCH}`);
+  }
+});
+
+// D4/D13: фактический путь — измеренные getBoundingClientRect() высоты шапки,
+// HUD и #touchBtns (0 = блок скрыт, как на ПК) используются вместо модели;
+// не измеренное (undefined) — фолбэк на константы (обратная совместимость).
+test('D13: fitGlass с измерёнными высотами DOM и фолбэком на модель', () => {
+  const meas = { headerH: 71, hudH: 182, touchH: 106 }; // телефон 3D после отрисовки
+  const f = fitGlass({ dim: 3, viewW: 390, viewH: 844, nBtns: TOUCH_BTNS_3D, ...meas, w: 6, h: 12, d: 4, view: 0 });
+  assert.equal(f.hudH, 182);   // фактический HUD, не модельный 186
+  assert.equal(f.touchH, 106); // фактические кнопки, не модельный пересчёт
+  assert.ok(f.totalH <= 844);
+  const fm = fitGlass({ dim: 3, viewW: 390, viewH: 844, w: 6, h: 12, d: 4, view: 0 }); // без измерений — модель
+  assert.equal(fm.hudH, HUD_H);
+  assert.equal(fm.touchH, touchHeight(TOUCH_BTNS_3D, 390));
+  // ПК: измеренный touchH=0 (кнопки скрыты) — в стеке нет кнопок, клетка не урезана
+  const pc = fitGlass({ dim: 2, viewW: 1280, viewH: 800, nBtns: 0, hudH: 90, touchH: 0, cols: 10, rows: 20 });
+  assert.equal(pc.touchH, 0);
+  assert.ok(pc.cell >= CELL);
+});
+
 test('D4: клетка не растёт больше исходной на широком вьюпорте (только вписывание, не раздувание)', () => {
   const f2 = fitGlass({ dim: 2, viewW: 1200, viewH: 900, cols: 10, rows: 20 });
   assert.ok(f2.cell <= CELL, `2D: клетка раздута до ${f2.cell}`);

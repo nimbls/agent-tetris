@@ -44,8 +44,16 @@ export function touchHeight(nBtns, viewW) {
 }
 
 // Фиксированная часть высоты стека без канваса стакана.
-export function chromeHeight(nBtns, viewW) {
-  return HEADER_H + 2 * STAGE_PAD + 2 * WRAP_PAD + touchHeight(nBtns, viewW) + HUD_H;
+// Если переданы измеренные высоты (getBoundingClientRect после отрисовки),
+// используются они, а не модель: headerH — шапка, hudH — #hud, touchH —
+// #touchBtns (0 = блок скрыт, как на ПК). Не измеренное (undefined) — модель.
+export function chromeHeight(nBtns, viewW, { headerH, hudH, touchH, stagePad, wrapPad } = {}) {
+  const hH = headerH !== undefined ? headerH : HEADER_H;
+  const hud = hudH !== undefined ? hudH : HUD_H;
+  const tH = touchH !== undefined ? touchH : touchHeight(nBtns, viewW);
+  const sP = stagePad !== undefined ? stagePad : STAGE_PAD;
+  const wP = wrapPad !== undefined ? wrapPad : WRAP_PAD;
+  return hH + 2 * sP + 2 * wP + tH + hud;
 }
 
 // Максимальный размер клетки, при котором стакан (канвас) вписывается:
@@ -63,8 +71,13 @@ export function fitGlass(opts = {}) {
   const d = opts.d ?? (dim === 3 ? 4 : 1);
   const view = dim === 3 ? (opts.view || 0) : 0;
   const maxCell = dim === 3 ? ISO_CELL : CELL;
-  const nBtns = dim === 3 ? TOUCH_BTNS_3D : TOUCH_BTNS_2D;
-  const fixedH = chromeHeight(nBtns, viewW);
+  // Число кнопок: явный признак (измеренная видимость #touchBtns на устройстве),
+  // иначе модель по размерности (обратная совместимость).
+  const nBtns = opts.nBtns !== undefined ? opts.nBtns : (dim === 3 ? TOUCH_BTNS_3D : TOUCH_BTNS_2D);
+  const fixedH = chromeHeight(nBtns, viewW, {
+    headerH: opts.headerH, hudH: opts.hudH, touchH: opts.touchH,
+    stagePad: opts.stagePad, wrapPad: opts.wrapPad,
+  });
   const maxGlassH = Math.max(0, viewH - fixedH);
   const maxGlassW = Math.max(0, viewW - 2 * (STAGE_PAD + WRAP_PAD));
   const board = dim === 3 ? { w: cols, h: rows, d } : { w: cols, h: rows };
@@ -76,14 +89,16 @@ export function fitGlass(opts = {}) {
   }
   if (cell === null) cell = MIN_CELL; // не влезает даже на минимальной клетке — честно отдаём размер
   const g = glass(cell);
+  const usedHud = opts.hudH !== undefined ? opts.hudH : HUD_H;
+  const usedTouch = opts.touchH !== undefined ? opts.touchH : touchHeight(nBtns, viewW);
   return {
     cell,
     canvasW: g.w,
     canvasH: g.h,
     totalH: fixedH + g.h,      // вся колонка: шапка + поля + стакан + кнопки + HUD
     glassH: g.h,               // только канвас стакана
-    hudH: HUD_H,               // только HUD (с «Следующей фигурой»)
-    touchH: touchHeight(nBtns, viewW), // только экранные кнопки
+    hudH: usedHud,             // только HUD (фактический или модельный)
+    touchH: usedTouch,         // только экранные кнопки (фактические; 0 = скрыты)
     fixedH,
   };
 }
