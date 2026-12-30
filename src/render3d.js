@@ -6,6 +6,7 @@
 import { project, projectView, compareDepth, faceColor, ISO_CELL, ISO_COS, ISO_SIN } from './iso.js';
 import { compareDepth as compareDepthView } from './camera.js';
 import { hardDropDistance } from './board.js';
+import { canvasColors, applyCanvasTheme } from './render2d.js';
 import {
   layoutArrows, drawArrow, drawAxisLine, drawKeyLabel, ARROW_R, ARROW_LEN, HEAD_L,
 } from './arrows.js';
@@ -241,7 +242,7 @@ export function drawBoard3d(ctx, board, piece, opts = {}) {
   const view = opts.view || 0;
   const ox = opts.ox !== undefined ? opts.ox : origin3d(board, cell, view).x;
   const oy = opts.oy !== undefined ? opts.oy : origin3d(board, cell, view).y;
-  ctx.fillStyle = COL.bg;
+  ctx.fillStyle = canvasColors().bg; // D5: фон 3D-канваса из темы, как 2D (applyCanvasTheme)
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   drawWell(ctx, board, ox, oy, cell, view);
   drawGhost(ctx, board, piece, ox, oy, cell, view);
@@ -269,7 +270,7 @@ export function drawBoard3d(ctx, board, piece, opts = {}) {
 export function drawNext3d(ctx, next, opts = {}) {
   const cell = opts.cell || 14;
   const view = opts.view || 0;
-  ctx.fillStyle = COL.bg;
+  ctx.fillStyle = canvasColors().bg; // D5: фон окна «следующая фигура» из темы, как 2D
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   if (!next || !next.length) return;
   // границы проекции фигуры — центрируем в канвасе

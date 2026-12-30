@@ -466,8 +466,8 @@ function render() {
     if (g1.dim === 3) {
       fitBoardCanvas3d(boardEl, g1.board, fitCell || ISO_CELL, view);
       fitBoardCanvas3d(board2El, g2.board, fitCell || ISO_CELL, view);
-      arrowLayout = pieceArrows(g1.board, g1.piece, { view });
-      arrowLayout2 = pieceArrows(g2.board, g2.piece, { view });
+      arrowLayout = pieceArrows(g1.board, g1.piece, { view, cell: fitCell || ISO_CELL });
+      arrowLayout2 = pieceArrows(g2.board, g2.piece, { view, cell: fitCell || ISO_CELL });
       drawBoard3d(ctx, g1.board, g1.piece, { view, cell: fitCell || ISO_CELL, arrowLayout, arrows: { highlight: pressedArrow } });
       drawBoard3d(ctx2, g2.board, g2.piece, { view, cell: fitCell || ISO_CELL, arrowLayout: arrowLayout2, arrows: { highlight: pressedArrow } });
       drawNext3d(nctx, g1.next, { view, cell: fitCell || ISO_CELL });
@@ -493,7 +493,7 @@ function render() {
     if (g) {
       if (g.dim === 3) {
         fitBoardCanvas3d(boardEl, g.board, fitCell || ISO_CELL, view);
-        arrowLayout = pieceArrows(g.board, g.piece, { view });
+        arrowLayout = pieceArrows(g.board, g.piece, { view, cell: fitCell || ISO_CELL });
         drawBoard3d(ctx, g.board, g.piece, { view, cell: fitCell || ISO_CELL, arrowLayout, arrows: { highlight: pressedArrow } });
         drawNext3d(nctx, g.next, { view, cell: fitCell || ISO_CELL });
       } else {
@@ -524,7 +524,7 @@ function render() {
     const g = game;
     if (g.dim === 3) {
       fitBoardCanvas3d(boardEl, g.board, fitCell || ISO_CELL, view);
-      arrowLayout = pieceArrows(g.board, g.piece, { view });
+      arrowLayout = pieceArrows(g.board, g.piece, { view, cell: fitCell || ISO_CELL });
       drawBoard3d(ctx, g.board, g.piece, { view, cell: fitCell || ISO_CELL, arrowLayout, arrows: { highlight: pressedArrow } });
       drawNext3d(nctx, g.next, { view, cell: fitCell || ISO_CELL });
     } else {
