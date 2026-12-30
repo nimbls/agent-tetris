@@ -20,18 +20,22 @@ const srcFiles = readdirSync(srcDir)
   .map((f) => join(srcDir, f));
 
 // --- статический разбор имён, привязанных в `import { ... } from './x.js'` ---
-// ловим: `a`, `b as c` (в экспортах цели ищется исходное имя `b`), многострочные
-// списки не трогаем — в src/*.js каждый список в одной строке.
+// ловим: `a`, `b as c` (в экспортах цели ищется исходное имя `b`), список имён
+// может занимать несколько строк — разбираем весь текст файла одной
+// многострочной регуляркой, а не построчно.
+const importRe = /import\s*\{([^}]*)\}\s*from\s*['"](\.\/[^'"]+)['"]/gs;
+
 function importedNames(text) {
   const out = [];
-  for (const line of text.split('\n')) {
-    const m = line.match(/^import\s*{([^}]*)}\s*from\s*['"](\.\/[^'"]+)['"]/);
-    if (!m) continue;
-    const spec = m[1];
+  let m;
+  // eslint-disable-next-line no-cond-assign
+  while ((m = importRe.exec(text)) !== null) {
     const mod = m[2];
-    for (const part of spec.split(',')) {
-      const name = part.trim().replace(/\s+as\s+.*$/, '');
-      if (name) out.push([name, mod]);
+    for (const part of m[1].split(',')) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      const as = trimmed.match(/^([A-Za-z_$][\w$]*)\s+as\s+/);
+      out.push([as ? as[1] : trimmed, mod]);
     }
   }
   return out;
@@ -52,21 +56,18 @@ async function exportsOf(file) {
   if (!names) {
     const text = readFileSync(file, 'utf8');
     names = [];
-    for (const line of text.split('\n')) {
-      const s = line.trimStart();
-      if (!s.startsWith('export')) continue;
-      // export const/let/var/function/class NAME ...
-      let m = s.match(/^export\s+(?:async\s+)?(?:function|class|const|let|var)\s+([A-Za-z_$][\w$]*)/);
-      if (m) { names.push(m[1]); continue; }
-      // export { a, b as c } / export { a, b as c } from './x.js'
-      m = s.match(/^export\s*{([^}]*)}/);
-      if (m) {
-        for (const part of m[1].split(',')) {
-          const trimmed = part.trim();
-          const as = trimmed.match(/^([A-Za-z_$][\w$]*)\s+as\s+/);
-          names.push(as ? as[1] : trimmed);
-        }
-        continue;
+    const exportRe = /export\s+(?:async\s+)?(?:function|class|const|let|var)\s+([A-Za-z_$][\w$]*)/g;
+    let m;
+    // eslint-disable-next-line no-cond-assign
+    while ((m = exportRe.exec(text)) !== null) names.push(m[1]);
+    const listRe = /export\s*\{([^}]*)}/g;
+    // eslint-disable-next-line no-cond-assign
+    while ((m = listRe.exec(text)) !== null) {
+      for (const part of m[1].split(',')) {
+        const trimmed = part.trim();
+        if (!trimmed) continue;
+        const as = trimmed.match(/^([A-Za-z_$][\w$]*)\s+as\s+/);
+        names.push(as ? as[1] : trimmed);
       }
     }
   }
@@ -103,4 +104,11 @@ test('D11: сам тест видит все src/*.js и все относите
   assert.ok(claims.length >= 20, `ожидалось >=20 именованных импортов, найдено ${claims.length}`);
   const targets = new Set(claims.map(([, , t]) => t));
   assert.ok(targets.size >= 10, `ожидалось >=10 модулей-целей, найдено ${targets.size}`);
+  // многострочный импорт src/render3d.js:9-11 из ./arrows.js обязан быть разобран:
+  // регрессия построчного разбора (замечание проверяющего) станет видна сразу.
+  const arrowsClaims = claims.filter(([imp, , t]) => imp.endsWith('render3d.js') && t.endsWith('arrows.js'));
+  const arrowsNames = arrowsClaims.map(([, n]) => n).sort();
+  assert.deepEqual(arrowsNames, ['ARROW_LEN', 'ARROW_R', 'HEAD_L', 'drawArrow', 'drawAxisLine', 'drawKeyLabel', 'layoutArrows'],
+    `многострочный импорт из arrows.js не разобран: ${arrowsNames.join(', ')}`);
+  assert.ok(arrowsNames.includes('ARROW_R'), 'ARROW_R из многострочного списка не найден');
 });
