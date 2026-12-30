@@ -140,10 +140,21 @@ test('net: connect с конструктором, бросающим исклю�
   const calls = {};
   const handlers = { error: (m) => { (calls.error = calls.error || []).push(m); } };
   const c = new NetClient({ roomId: 'Ab9d2Xq1', workerUrl: WORKER, name: 'giga', size: 5, dim: 2, handlers });
-  let threw = false;
-  try { c.connect(); } catch (e) { threw = true; }
-  assert.equal(threw, false);
-  assert.ok(calls.error.length >= 1 || c.ended);
+  // В Node 22+ глобальный WebSocket есть (конструктор не бросает), в Node 18 —
+  // нет; чтобы тест был детерминированным на CI, подменяем глобальный WebSocket
+  // классом, конструктор которого бросает, и возвращаем прежнее значение.
+  const savedWebSocket = globalThis.WebSocket;
+  globalThis.WebSocket = class {
+    constructor() { throw new Error('worker unavailable'); }
+  };
+  try {
+    let threw = false;
+    try { c.connect(); } catch (e) { threw = true; }
+    assert.equal(threw, false);
+    assert.ok(calls.error.length >= 1 || c.ended);
+  } finally {
+    globalThis.WebSocket = savedWebSocket;
+  }
 });
 
 test('net: sendState — не чаще 5 раз/с (200 мс), force — немедленно', () => {
