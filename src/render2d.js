@@ -60,6 +60,21 @@ function cellRect(ctx, x, y, fill, gridOnly = false) {
   ctx.fillRect(px, py + s - 1, s, 1);   // нижняя
 }
 
+// Лист 7: отрисовка массива занятых клеток (снимок соперника из state) —
+// уменьшенный стакан соперника рисуется тем же цветом блока. Чистая функция.
+export function drawCells(ctx, cells, cellPx = CELL, color = COL.block) {
+  ctx.save();
+  ctx.translate(PAD, PAD);
+  for (const c of cells) {
+    const x = c[0] ?? 0, y = c[1] ?? 0;
+    const px = x * cellPx + 1;
+    const py = y * cellPx + 1;
+    ctx.fillStyle = color;
+    ctx.fillRect(px, py, cellPx - 2, cellPx - 2);
+  }
+  ctx.restore();
+}
+
 export function drawNext(ctx, next) {
   ctx.fillStyle = COL.bg;
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);

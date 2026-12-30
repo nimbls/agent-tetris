@@ -71,6 +71,9 @@
   button:hover { background: #263345; }
   #stage { display: flex; gap: 16px; padding: 14px; align-items: flex-start; flex-wrap: wrap; }
   .wrap { background: #161d28; border: 1px solid #263040; border-radius: 8px; padding: 8px; }
+  /* Лист 7: сетевой ПвП — уменьшенный стакан соперника */
+  #wrap2.net #board2 { max-width: 140px; height: auto; }
+  #netStatus { margin: 4px 14px; }
   #stage.pvp { gap: 24px; }
   #hud { font-size: 14px; line-height: 1.5; min-width: 130px; }
   #hud .big { font-size: 22px; font-weight: 700; }
@@ -95,11 +98,17 @@
     <label class="ctl-extra"><input type="radio" name="dim" value="2" id="dim2"> 2D</label>
     <label class="ctl-extra"><input type="radio" name="dim" value="3" id="dim3"> 3D</label>
     <label class="ctl-extra" id="modePvp-wrap"><input type="radio" name="mode" value="pvp" id="modePvp"> PvP — два стакана</label>
+<label class="ctl-extra" id="modeNet-wrap"><input type="radio" name="mode" value="net" id="modeNet"> ПвП по сети</label>
     <label class="ctl-extra"><input type="radio" name="mode" value="solo" id="modeSolo"> соло</label>
     <button id="btnNew">Новая игра</button>
     <button id="btnPause">Пауза (P)</button>
+    <span id="netCtl" class="ctl-extra">
+      <button id="btnNetCreate">Создать комнату</button>
+      <button id="btnInvite">Позвать друга</button>
+    </span>
     <button id="btnMenu" title="Меню (настройки)">⋯</button>
   </div>
+  <div id="netStatus" class="hint"></div>
 </header>
 <div id="stage">
   <div class="wrap" id="wrap1">

@@ -291,6 +291,48 @@ test('net: disconnect закрывает транспорт и не перепо
   assert.equal(c.ended, true);
 });
 
+test('net: connect без глобального WebSocket (недоступный Worker) — не падает, handlers.error', () => {
+  const calls = {};
+  const handlers = { error: (m) => { (calls.error = calls.error || []).push(m); } };
+  const c = new NetClient({ roomId: 'Ab9d2Xq1', workerUrl: WORKER, name: 'giga', size: 5, dim: 2, handlers });
+  const saved = globalThis.WebSocket;
+  delete globalThis.WebSocket;
+  try {
+    let threw = false;
+    try { c.connect(); } catch (e) { threw = true; }
+    assert.equal(threw, false);
+    assert.equal(c.ended, true);
+    assert.ok(calls.error.length >= 1);
+  } finally {
+    globalThis.WebSocket = saved;
+  }
+});
+
+test('net: tick шлёт state через stateProvider не чаще интервала', () => {
+  const { c, socket } = clientWithFake();
+  c.connect(); socket.onopen();
+  let count = 0;
+  c.stateProvider = () => ({ grid: ['0,0,0'], score: ++count, lines: 0 });
+  c.tick(100000);                       // отправлен (count=1)
+  c.tick(100000 + 10);                  // рано — не отправляется
+  assert.equal(stateMsgs(socket.sends).length, 1);
+  assert.equal(stateMsgs(socket.sends)[0].score, 1);
+  c.tick(100000 + STATE_INTERVAL_MS);   // пора — отправлен (count=2)
+  assert.equal(stateMsgs(socket.sends).length, 2);
+  assert.equal(stateMsgs(socket.sends)[1].score, 2);
+});
+
+test('net: tick не шлёт после end и без stateProvider', () => {
+  const { c, socket } = clientWithFake();
+  c.connect(); socket.onopen();
+  c.ended = true;
+  c.tick(100000);
+  assert.equal(stateMsgs(socket.sends).length, 0);
+  c.ended = false;
+  c.tick(100000);
+  assert.equal(stateMsgs(socket.sends).length, 0);
+});
+
 test('net: NET_ERROR_TEXT — понятные тексты для room_full/bad_message/обрыва', () => {
   assert.ok(NET_ERROR_TEXT.room_full.includes('room_full'));
   assert.ok(NET_ERROR_TEXT.bad_message.includes('bad_message'));
