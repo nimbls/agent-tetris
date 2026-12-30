@@ -27,7 +27,11 @@
        рядом давали ~390px и обрезку. В столбец — по ширине без прокрутки. */
     #hud { font-size: 12px; line-height: 1.4; min-width: 0; width: 100%; }
     #hud .big { font-size: 18px; }
-    #board, #board2 { max-width: 100%; height: auto; }
+    /* D4/D13: канвас стакана не сжимается CSS — fitGlass (src/layout.js) уже
+       гарантирует canvasW ≤ доступной ширины (viewW − 2*(#stage pad + .wrap pad)),
+       а applyFit ставит атрибуты и style width/height 1:1; max-width:100% пережимало
+       канвас 362×457 до 344×457 (сплющен на 5%) на 390×844. */
+    #board, #board2 { max-width: none; height: auto; }
     #next, #next2 { max-width: 96px; max-height: 96px; } /* D4: «Следующая фигура» не раздувает HUD на телефоне (src/layout.js: HUD_NEXT_H) */
     #touchBtns { order: 2; width: 100%; }
     #msg { position: fixed; inset: 0; }

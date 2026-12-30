@@ -15,7 +15,7 @@ import { nextView, screenToWorld, screenAxisToWorld } from './camera.js';
 import { hitTestArrows, drawGlyph, GLYPH_R } from './arrows.js';
 import { getBest, refreshBest, setBest } from './records.js';
 import { NetClient, createRoomId, rngPieceProvider, NET_ERROR_TEXT, NET_FINISH_TEXT, netFinishText } from './net.js';
-import { fitGlass } from './layout.js';
+import { fitGlass, TOUCH_BTNS_2D, TOUCH_BTNS_3D } from './layout.js';
 
 const $ = (id) => document.getElementById(id);
 const boardEl = $('board'), nextEl = $('next'), ctx = boardEl.getContext('2d'), nctx = nextEl.getContext('2d');
@@ -163,7 +163,19 @@ function applyFit() {
   const vw = window.innerWidth || document.documentElement.clientWidth || 390;
   const vh = window.innerHeight || document.documentElement.clientHeight || 844;
   const dim = game.dim === 3 ? 3 : 2;
-  const f = fitGlass({ dim, viewW: vw, viewH: vh, cols: b.w, rows: b.h, d: b.d || 1, view });
+  // D4/D13: фактические высоты DOM после отрисовки (getBoundingClientRect),
+  // а не зашитая модель. На ПК #touchBtns скрыт (pointer:coarse не матчит) —
+  // его высота 0 и кнопок в стеке нет; на телефоне матчит media и кнопки видны.
+  const isTouch = window.matchMedia && window.matchMedia('(pointer:coarse)').matches;
+  const rectOf = (el) => (el && el.getBoundingClientRect ? el.getBoundingClientRect().height : 0) || 0;
+  const headerH = rectOf(document.querySelector('header'));
+  const hudVisible = hud2 && hud2.style.display !== 'none' ? hud2 : document.getElementById('hud');
+  const hudH = rectOf(hudVisible);
+  const touchEl = document.getElementById('touchBtns');
+  const touchH = touchEl && touchEl.style.display !== 'none' && isTouch ? rectOf(touchEl) : 0;
+  const nBtns = isTouch ? (dim === 3 ? TOUCH_BTNS_3D : TOUCH_BTNS_2D) : 0;
+  const f = fitGlass({ dim, viewW: vw, viewH: vh, cols: b.w, rows: b.h, d: b.d || 1, view,
+    nBtns, headerH, hudH, touchH });
   fitCell = f.cell;
   const set = (el) => {
     if (!el) return;
