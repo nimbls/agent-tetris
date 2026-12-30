@@ -6,7 +6,8 @@
 import { Game } from './game.js';
 import { Versus } from './versus.js';
 import { fitBoardCanvas, drawBoard, drawNext, drawHud, showMsg, CELL, drawCells, applyCanvasTheme } from './render2d.js';
-import { fitBoardCanvas3d, drawBoard3d, drawNext3d, pieceArrows, ISO_CELL } from './render3d.js';
+import { fitBoardCanvas3d, drawBoard3d, drawNext3d, pieceArrows } from './render3d.js';
+import { ISO_CELL } from './iso.js';
 import { isHandledKey, isKeyupReset } from './keys.js';
 import { bootstrapTelegram, hideBackButton, showBackButton, onBack, isTelegram, currentRoom, openInviteLink, appliedThemeVars } from './telegram.js';
 import { recognizeGestures } from './touch.js';
