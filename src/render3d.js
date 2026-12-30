@@ -40,24 +40,35 @@ function boardBounds3d(board, cell, view) {
   return { minX, maxX, minY, maxY };
 }
 
+// Запас канваса под стрелки поворота вокруг экранных осей (D6): стрелки вынесены
+// за пределы фигуры (ARROW_LEN от центра) и не должны обрезаться краем канваса
+// ни при каком положении фигуры внутри стакана. Максимальный вынос любой
+// стрелки (дуга + наконечник + подпись) от центра фигуры — длина оси
+// drawAxisLine: ARROW_LEN + ARROW_R + HEAD_L + 6. Симметричный запас по всем
+// сторонам, чтобы размер канваса не зависел от положения фигуры (не дёргался).
+const arrowMargin3d = () => ARROW_LEN + ARROW_R + HEAD_L + 6;
+
 // Смещение начала координат, чтобы весь стакан (x in [0,w], z in [0,d],
 // y in [0,h]) попадал в канвас при любом виде: левый верхний угол ограничивающего
-// прямоугольника проекции — в (PAD, PAD). Вид 0: самая дальняя левая точка
-// (0, h, d) — поведение исходное.
+// прямоугольника проекции — в (PAD + arrowMargin3d, PAD + arrowMargin3d). Вид 0:
+// самая дальняя левая точка (0, h, d) — поведение исходное плюс запас под стрелки.
 export function origin3d(board, cell = ISO_CELL, view = 0) {
   const b = boardBounds3d(board, cell, view);
+  const m = arrowMargin3d();
   return {
-    x: PAD - b.minX,
-    y: PAD - b.minY,
+    x: PAD + m - b.minX,
+    y: PAD + m - b.minY,
   };
 }
 
 // Размер канваса под стакан: ограничивающий прямоугольник проекции стакана для
-// данного вида + поля PAD по периметру (+4 по высоте на толщину штрихов).
+// данного вида + поля PAD и запас под стрелки (arrowMargin3d) по периметру
+// (+4 по высоте на толщину штрихов).
 export function fitBoardCanvas3d(canvas, board, cell = ISO_CELL, view = 0) {
   const b = boardBounds3d(board, cell, view);
-  canvas.width = Math.ceil(b.maxX - b.minX) + PAD * 2;
-  canvas.height = Math.ceil(b.maxY - b.minY) + PAD * 2 + 4;
+  const m = arrowMargin3d();
+  canvas.width = Math.ceil(b.maxX - b.minX) + (PAD + m) * 2;
+  canvas.height = Math.ceil(b.maxY - b.minY) + (PAD + m) * 2 + 4;
 }
 
 // Углы куба (x,y,z — абсолютные координаты клетки, cell — размер клетки,

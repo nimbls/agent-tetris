@@ -23,12 +23,12 @@
 
 import { ISO_COS, ISO_SIN } from './iso.js';
 
-export const ARROW_R = 13;      // радиус дуги, px
-export const ARROW_THICK = 6;   // толщина кольца попадания (±THICK/2 от дуги)
-export const ARROW_LEN = 26;    // от центра фигуры до центра стрелки вдоль оси
+export const ARROW_R = 18;      // радиус дуги, px (D6: крупнее, 13 → 18)
+export const ARROW_THICK = 8;   // толщина кольца попадания (±THICK/2 от дуги)
+export const ARROW_LEN = 96;    // от центра фигуры до центра стрелки вдоль оси (D6: вынесены за пределы фигуры, 26 → 96)
 export const HEAD_L = 5;        // вынос наконечника за дугу, px
 export const HEAD_W = 5;        // ширина основания наконечника, px
-export const GLYPH_R = 8;       // радиус дуги в мобильной кнопке
+export const GLYPH_R = 8;       // радиус дуги в мобильной кнопке (не меняется: кнопки 24px)
 
 // Единичное экранное направление оси (|v| = 1).
 export function axisDir(axis) {
@@ -174,13 +174,15 @@ export function drawAxisLine(ctx, center, axis, opts = {}) {
 }
 
 // Подпись клавиши рядом со стрелкой (на той же стороне, что и стрелка пары).
+// Вынесена за дугу (perp от оси, наружу от фигуры): при ARROW_R=18 подпись
+// отстоит от центра стрелки на r+14 и не слипается с соседними подписями.
 export function drawKeyLabel(ctx, s, text) {
   const d = axisDir(s.axis);
   const p = perp(d);
-  const pos = { x: s.c.x + p.x * (s.r + 10) * s.dir, y: s.c.y + p.y * (s.r + 10) * s.dir };
+  const pos = { x: s.c.x + p.x * (s.r + 14) * s.dir, y: s.c.y + p.y * (s.r + 14) * s.dir };
   ctx.save();
   ctx.fillStyle = COL_LABEL;
-  ctx.font = '11px system-ui, sans-serif';
+  ctx.font = '13px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(text, pos.x, pos.y);
