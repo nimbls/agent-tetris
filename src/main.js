@@ -13,7 +13,7 @@ import { recognizeGestures } from './touch.js';
 import { nextView, screenToWorld, screenAxisToWorld } from './camera.js';
 import { hitTestArrows, drawGlyph, GLYPH_R } from './arrows.js';
 import { getBest, refreshBest, setBest } from './records.js';
-import { NetClient, createRoomId, rngPieceProvider, NET_ERROR_TEXT } from './net.js';
+import { NetClient, createRoomId, rngPieceProvider, NET_ERROR_TEXT, NET_FINISH_TEXT, netFinishText } from './net.js';
 import { fitGlass } from './layout.js';
 
 const $ = (id) => document.getElementById(id);
@@ -93,6 +93,7 @@ let fitCell = null;       // клетка, вписанная в вьюпорт 
 let recordAnnounced = false; // соло: рекорд для текущих dim/size уже проверен в конце игры (setBest вызывается один раз, не каждый кадр)
 // Лист 7: сетевой ПвП — клиент комнаты, снимок соперника, флаги матча.
 let net = null;        // NetClient текущей комнаты (null вне сетевого режима)
+let netFinishKind = null; // 'win'|'lose'|'over'|'room_full'|… — причина финала (src/net.js: netFinishText), close/error не затирают её
 let netActive = false; // идёт сетевой матч (после start от Worker'а)
 let netSentOver = false; // over уже отправлен сопернику
 let opponent = null;   // последний снимок соперника {grid,score,lines}
@@ -311,6 +312,7 @@ function netCleanup() {
   if (net) { try { net.disconnect(); } catch (e) { /* ignore */ } net = null; }
   netActive = false;
   netSentOver = false;
+  netFinishKind = null;
   opponent = null;
   if (netStatus) netStatus.textContent = '';
 }
@@ -336,18 +338,23 @@ const netHandlers = {
     if (game) game.over = true;
     const you = net ? net.you : null;
     const win = you !== null && msg.winner !== undefined && msg.winner === you;
-    netShow(win ? 'Победа! Вы выиграли сетевой матч.' : 'Поражение — соперник выиграл.');
+    netFinishKind = win ? 'win' : 'lose'; // результат не затирается последующей перерисовкой/close
+    netShow(netFinishText(netFinishKind));
     netSetStatus('');
   },
   error: (msg) => {
-    const t = NET_ERROR_TEXT[msg.reason] || 'Ошибка комнаты.';
+    if (netFinishKind !== 'win' && netFinishKind !== 'lose') netFinishKind = msg.reason || 'bad_message';
+    const t = netFinishText(netFinishKind);
     netShow(t);
     netSetStatus(t);
   },
   close: () => {
     netActive = false;
     if (game) game.over = true;
-    netShow(NET_ERROR_TEXT.close || 'Соединение разорвано — поражение.');
+    if (!netFinishKind) { // close не перебивает явную причину (result или error room_full — D9)
+      netFinishKind = 'close';
+      netShow(netFinishText('close'));
+    }
     netSetStatus('Соединение с комнатой разорвано.');
   },
 };
@@ -361,7 +368,7 @@ function beginNetGame(seed) {
   const w = dim === 3 ? 6 : 10, h = dim === 3 ? 12 : 20, d = dim === 3 ? DEPTH_3D : 1;
   game = new Game({ size, dim, width: w, height: h, depth: d, gravityMs: 750,
     nextProvider: rngPieceProvider(seed, size, dim),
-    onLock: () => { if (net && net.connected && !net.ended) net.sendState(gridSnapshot(game), game.score, game.lines, true); },
+    onLock: () => { if (net && net.connected && !net.ended) net.sendState(gridSnapshot(game), game.score, game.lines, true, last); },
     onClear: (cleared) => { if (net && net.connected && !net.ended && cleared >= 2) net.sendCleared(cleared); } });
   netActive = true;
   netSentOver = false;
@@ -392,7 +399,7 @@ function netStart() {
   net = new NetClient({ roomId, name: isTelegram() ? 'telegram' : 'browser', size: menuSettings().size, dim: menuSettings().dim, handlers: netHandlers });
   const connected = net.connect();
   if (!connected) {
-    netShow(NET_ERROR_TEXT.socket_error || 'Сетевая ошибка — не удалось подключиться к комнате.');
+    netShow(NET_FINISH_TEXT.socket_error || 'Сетевая ошибка — не удалось подключиться к комнате.');
     netSetStatus('Не удалось подключиться к комнате.');
   }
   if (btnInvite) btnInvite.disabled = false;
@@ -498,7 +505,7 @@ function render() {
       if (elLevel2) elLevel2.textContent = opponent ? String(1 + Math.floor((opponent.lines || 0) / 10)) : '—';
       if (elBest2) elBest2.textContent = '—';
       hint2.textContent = opponent ? `Соперник · счёт ${opponent.score} · линии ${opponent.lines}` : 'Ожидание соперника…';
-      if (g.gameOver) showMsg(msgEl, msgText, `Стакан заполнен. R — заново от того же seed.`);
+      if (g.gameOver) showMsg(msgEl, msgText, netFinishText(netFinishKind || 'over'));
     }
   } else {
     const g = game;
