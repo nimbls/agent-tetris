@@ -5,13 +5,14 @@
 
 import { Game } from './game.js';
 import { Versus } from './versus.js';
-import { fitBoardCanvas, drawBoard, drawNext, drawHud, showMsg, CELL } from './render2d.js';
+import { fitBoardCanvas, drawBoard, drawNext, drawHud, showMsg, CELL, drawCells } from './render2d.js';
 import { fitBoardCanvas3d, drawBoard3d, drawNext3d, pieceArrows } from './render3d.js';
-import { bootstrapTelegram, hideBackButton, showBackButton, onBack, isTelegram } from './telegram.js';
+import { bootstrapTelegram, hideBackButton, showBackButton, onBack, isTelegram, currentRoom, openInviteLink } from './telegram.js';
 import { recognizeGestures } from './touch.js';
 import { nextView, screenToWorld, screenAxisToWorld } from './camera.js';
 import { hitTestArrows, drawGlyph, GLYPH_R } from './arrows.js';
 import { getBest, refreshBest, setBest } from './records.js';
+import { NetClient, createRoomId, rngPieceProvider, NET_ERROR_TEXT } from './net.js';
 
 const $ = (id) => document.getElementById(id);
 const boardEl = $('board'), nextEl = $('next'), ctx = boardEl.getContext('2d'), nctx = nextEl.getContext('2d');
@@ -21,6 +22,7 @@ const btnNew = $('btnNew'), btnPause = $('btnPause');
 const elScore = $('score'), elLevel = $('level'), elLines = $('lines');
 const elScore2 = $('score2'), elLevel2 = $('level2'), elLines2 = $('lines2');
 const elBest = $('best'), elBest2 = $('best2');
+const modeNet = $('modeNet'), netCtl = $('netCtl'), btnNetCreate = $('btnNetCreate'), btnInvite = $('btnInvite'), netStatus = $('netStatus');
 const msgEl = $('msg'), msgText = $('msgText');
 const wrap2 = $('wrap2'), hud2 = $('hud2'), hint1 = $('hint1'), hint2 = $('hint2');
 
@@ -39,7 +41,7 @@ function readSettings() {
   const s = loadSettings();
   const size = (s.size === 5 || s.size === 6) ? s.size : 4;
   const dim = s.dim === 3 ? 3 : 2;
-  const mode = s.mode === 'pvp' ? 'pvp' : 'solo';
+  const mode = s.mode === 'pvp' ? 'pvp' : (s.mode === 'net' ? 'net' : 'solo');
   return { size, dim, mode };
 }
 
@@ -49,18 +51,20 @@ function applySettingsToMenu({ size, dim, mode }) {
   dim3.checked = dim === 3;
   modeSolo.checked = mode === 'solo';
   modePvp.checked = mode === 'pvp';
+  modeNet.checked = mode === 'net';
 }
 
 function menuSettings() {
   return {
     size: Number(sizeSel.value),
     dim: dim3.checked ? 3 : 2,
-    mode: modePvp.checked ? 'pvp' : 'solo',
+    mode: modePvp.checked ? 'pvp' : (modeNet.checked ? 'net' : 'solo'),
   };
 }
 
 // Тексты подсказок с раскладками (соло — как было; pvp — две раскладки).
 function hintText(dim, mode) {
+  if (mode === 'net') return 'ПвП по сети: фигуры общие от seed комнаты. Стрелки — сдвиг/мягкое падение/сброс · Q/A W/S E/D — повороты экранных осей (3D) · Z/C — вид · P — пауза · R — заново от того же seed.';
   if (mode === 'pvp') {
     if (dim === 3) {
       return 'P1: <b>WASD</b> — экранные влево/вправо/мягкое падение/сброс · <b>R/F</b> — поворот экранной оси z · <b>T/G</b> — экранной оси x · <b>Z/C</b> — вид камеры · <b>Shift</b> — мягкое падение · <b>Пробел</b> — сброс · P2: <b>←/→</b> — экранные влево/вправо · <b>↑/↓</b> — к себе/от себя · <b>numpad 8/2</b> и <b>, / .</b> — поворот y · <b>PageUp/9 / PageDown/3</b> и <b>/</b> — поворот экранной оси x · <b>numpad 0</b> — мягкое падение · <b>Enter</b> — рестарт · <b>P</b> — пауза';
@@ -84,6 +88,11 @@ let arrowLayout = null;   // соло / board (player 1 в pvp)
 let arrowLayout2 = null;  // board2 (player 2 в pvp)
 let pressedArrow = null;  // {axis, dir} — подсветка стрелки на рендере
 let recordAnnounced = false; // соло: рекорд для текущих dim/size уже проверен в конце игры (setBest вызывается один раз, не каждый кадр)
+// Лист 7: сетевой ПвП — клиент комнаты, снимок соперника, флаги матча.
+let net = null;        // NetClient текущей комнаты (null вне сетевого режима)
+let netActive = false; // идёт сетевой матч (после start от Worker'а)
+let netSentOver = false; // over уже отправлен сопернику
+let opponent = null;   // последний снимок соперника {grid,score,lines}
 
 // Экранное направление → мировой сдвиг (камера не трогает состояние игры:
 // вид влияет только на пересчёт управления). dir: left/right/in/out.
@@ -270,12 +279,115 @@ function applyTouchCmd(cmd) {
   else if (cmd === 'hard') g.hardDrop();
 }
 
+function netCleanup() {
+  if (net) { try { net.disconnect(); } catch (e) { /* ignore */ } net = null; }
+  netActive = false;
+  netSentOver = false;
+  opponent = null;
+  if (netStatus) netStatus.textContent = '';
+}
+
+// Снимок своего стакана для state: массив занятых клеток [x,y,z] (протокол листа 6).
+function gridSnapshot(g) {
+  if (!g || !g.board) return [];
+  return [...g.board.cells].map((k) => k.split(',').map(Number));
+}
+
+function netSetStatus(t) { if (netStatus) netStatus.textContent = t; }
+function netShow(t) { showMsg(msgEl, msgText, t); }
+
+// Обработчики входящих сообщений комнаты (маршрутизация в NetClient.onMessage).
+const netHandlers = {
+  open: () => netSetStatus('Соединение с комнатой открыто, ждём соперника…'),
+  joined: (msg) => netSetStatus(`В комнате (игрок ${(msg.you ?? 0) + 1}), ждём соперника…`),
+  start: (msg) => beginNetGame(msg.seed),
+  opponent: (msg) => { opponent = { grid: msg.grid ?? [], score: msg.score ?? 0, lines: msg.lines ?? 0 }; render(); },
+  garbage: (msg) => { if (game && typeof game.queueGarbage === 'function') game.queueGarbage(msg.n ?? 0); },
+  result: (msg) => {
+    netActive = false;
+    if (game) game.over = true;
+    const you = net ? net.you : null;
+    const win = you !== null && msg.winner !== undefined && msg.winner === you;
+    netShow(win ? 'Победа! Вы выиграли сетевой матч.' : 'Поражение — соперник выиграл.');
+    netSetStatus('');
+  },
+  error: (msg) => {
+    const t = NET_ERROR_TEXT[msg.reason] || 'Ошибка комнаты.';
+    netShow(t);
+    netSetStatus(t);
+  },
+  close: () => {
+    netActive = false;
+    if (game) game.over = true;
+    netShow(NET_ERROR_TEXT.close || 'Соединение разорвано — поражение.');
+    netSetStatus('Соединение с комнатой разорвано.');
+  },
+};
+
+// Начало матча: общий поток фигур от seed (src/rng.js), свой Game, хуки фиксации.
+function beginNetGame(seed) {
+  if (!net) return;
+  const s = menuSettings();
+  const dim = net.matchDim ?? s.dim;
+  const size = net.matchSize ?? s.size;
+  const w = dim === 3 ? 6 : 10, h = dim === 3 ? 12 : 20, d = dim === 3 ? DEPTH_3D : 1;
+  game = new Game({ size, dim, width: w, height: h, depth: d, gravityMs: 750,
+    nextProvider: rngPieceProvider(seed, size, dim),
+    onLock: () => { if (net && net.connected && !net.ended) net.sendState(gridSnapshot(game), game.score, game.lines, true); },
+    onClear: (cleared) => { if (net && net.connected && !net.ended && cleared >= 2) net.sendCleared(cleared); } });
+  netActive = true;
+  netSentOver = false;
+  opponent = null;
+  if (net) net.stateProvider = () => ({ grid: gridSnapshot(game), score: game ? game.score : 0, lines: game ? game.lines : 0 });
+  wrap2.style.display = '';
+  hud2.style.display = '';
+  wrap2.classList.add('net');
+  netSetStatus('Игра началась: фигуры общие от seed комнаты.');
+  hint1.innerHTML = hintText(dim, 'net');
+  hint2.innerHTML = 'Ожидание соперника…';
+  showMsg(msgEl, msgText, '');
+  btnPause.textContent = 'Пауза (P)';
+  setupBackButton();
+  render();
+}
+
+// Подключение к комнате: вход по start_param/?room= или создание новой (8 символов).
+function netStart() {
+  netCleanup();
+  const roomId = currentRoom() || createRoomId();
+  if (!modeNet.checked) { mode = 'net'; modeNet.checked = true; saveSettings(menuSettings()); }
+  wrap2.style.display = '';
+  hud2.style.display = '';
+  wrap2.classList.add('net');
+  netSetStatus(`Подключение к комнате ${roomId}…`);
+  showMsg(msgEl, msgText, '');
+  net = new NetClient({ roomId, name: isTelegram() ? 'telegram' : 'browser', size: menuSettings().size, dim: menuSettings().dim, handlers: netHandlers });
+  const connected = net.connect();
+  if (!connected) {
+    netShow(NET_ERROR_TEXT.socket_error || 'Сетевая ошибка — не удалось подключиться к комнате.');
+    netSetStatus('Не удалось подключиться к комнате.');
+  }
+  if (btnInvite) btnInvite.disabled = false;
+  render();
+}
+
+// «Позвать друга»: в Telegram — openTelegramLink(share/url), вне — копирование ссылки.
+function netInvite() {
+  const roomId = net && net.roomId;
+  if (!roomId) { netShow('Сначала создайте комнату или войдите в неё.'); return; }
+  const ok = openInviteLink(roomId);
+  netSetStatus(ok ? 'Приглашение открыто (или ссылка скопирована).' : 'Не удалось открыть приглашение — скопируйте ссылку комнаты вручную.');
+}
+
 function newGame() {
+  netCleanup();
+  wrap2.classList.remove('net');
   const s = menuSettings();
   saveSettings(s);
   mode = s.mode;
   recordAnnounced = false;                       // новая игра — рекорд проверяем заново в конце
   refreshBest(s.dim, s.size);                    // подтянуть рекорд из хранилища в кэш (ошибки глушатся)
+  if (s.mode === 'net' || currentRoom()) { netStart(); return; }
   const w = s.dim === 3 ? 6 : 10, h = s.dim === 3 ? 12 : 20, d = s.dim === 3 ? DEPTH_3D : 1;
   if (s.mode === 'pvp') {
     game = new Versus({ size: s.size, dim: s.dim, width: w, height: h, depth: d, gravityMs: 750 });
@@ -327,6 +439,38 @@ function render() {
     if (game.winner !== null) showMsg(msgEl, msgText, `Победил игрок ${game.winner} (${g1.dim === 3 ? '3D' : '2D'}). Enter — заново.`);
     else if (g1.paused) showMsg(msgEl, msgText, 'Пауза');
     else showMsg(msgEl, msgText, '');
+  } else if (mode === 'net') {
+    const g = game;
+    if (g) {
+      if (g.dim === 3) {
+        fitBoardCanvas3d(boardEl, g.board);
+        arrowLayout = pieceArrows(g.board, g.piece, { view });
+        drawBoard3d(ctx, g.board, g.piece, { view, arrowLayout, arrows: { highlight: pressedArrow } });
+        drawNext3d(nctx, g.next, { view });
+      } else {
+        arrowLayout = null;
+        fitBoardCanvas(boardEl, g.board);
+        drawBoard(ctx, g.board, g.piece);
+        drawNext(nctx, g.next);
+      }
+      drawHud(elScore, elLevel, elLines, g);
+      if (elBest) elBest.textContent = getBest(g.dim, g.size) ?? '—';
+      // уменьшенный стакан соперника (лист 7): тот же рисунок клеток, масштаб 0.55
+      fitBoardCanvas(board2El, g.board);
+      ctx2.save();
+      ctx2.clearRect(0, 0, board2El.width, board2El.height);
+      if (opponent && opponent.grid && opponent.grid.length) {
+        ctx2.scale(0.55, 0.55);
+        drawCells(ctx2, opponent.grid, CELL, '#c96');
+      }
+      ctx2.restore();
+      if (elScore2) elScore2.textContent = opponent ? opponent.score : '—';
+      if (elLines2) elLines2.textContent = opponent ? opponent.lines : '—';
+      if (elLevel2) elLevel2.textContent = opponent ? String(1 + Math.floor((opponent.lines || 0) / 10)) : '—';
+      if (elBest2) elBest2.textContent = '—';
+      hint2.textContent = opponent ? `Соперник · счёт ${opponent.score} · линии ${opponent.lines}` : 'Ожидание соперника…';
+      if (g.gameOver) showMsg(msgEl, msgText, `Стакан заполнен. R — заново от того же seed.`);
+    }
   } else {
     const g = game;
     if (g.dim === 3) {
@@ -358,7 +502,14 @@ function frame(now) {
   last = now;
   if (game) {
     if (mode === 'pvp') { if (game.winner === null) game.tick(dt); }
-    else if (!game.over) game.tick(dt);
+    else if (mode === 'net') {
+      if (netActive && !game.over) game.tick(dt);
+      if (net) net.tick(now);                       // state не чаще 5 раз/с (после фиксации — force)
+      if (netActive && game.gameOver && !netSentOver) {
+        netSentOver = true;                         // стакан заполнен — сообщаем сопернику один раз
+        if (net && net.connected && !net.ended) net.sendOver();
+      }
+    } else if (!game.over) game.tick(dt);
   }
   render();
   raf = requestAnimationFrame(frame);
@@ -427,6 +578,12 @@ function onKey(e) {
     if (game.players[0].paused) return; // в паузе только P/Enter/R
     pvpKeys(k, game.game(1), game.game(2));
   } else {
+    // Лист 7: сетевой ПвП — те же клавиши управления своим стаканом, что в соло;
+    // R/Enter — заново от того же seed комнаты (поток фигур остаётся общим).
+    if (mode === 'net') {
+      if (k === 'p' || k === 'P') { togglePause(); return; }
+      if (k === 'r' || k === 'R' || k === 'Enter') { if (net && net.seed) beginNetGame(net.seed); else netStart(); return; }
+    }
     if (game.gameOver && k !== 'r' && k !== 'R' && k !== 'Enter') return;
     if (k === 'r' || k === 'R' || k === 'Enter') { newGame(); return; }
     if (k === 'p' || k === 'P') { togglePause(); return; }
@@ -472,13 +629,16 @@ btnPause.addEventListener('click', togglePause);
   saveSettings(menuSettings());
   newGame(); // переключатель 2D↔3D сразу запускает игру в выбранном режиме
 }));
-[modeSolo, modePvp].forEach((el) => el.addEventListener('change', () => {
+[modeSolo, modePvp, modeNet].forEach((el) => el.addEventListener('change', () => {
   saveSettings(menuSettings());
-  newGame(); // переключатель соло↔pvp сразу запускает игру в выбранном режиме
+  newGame(); // переключатель соло↔pvp↔net сразу запускает игру в выбранном режиме
 }));
+btnNetCreate.addEventListener('click', netStart);
+btnInvite.addEventListener('click', netInvite);
 sizeSel.addEventListener('change', () => saveSettings(menuSettings()));
 
 applySettingsToMenu(readSettings());
+if (btnInvite) btnInvite.disabled = true;
 newGame();
 bootstrapTelegram();   // ready/expand/disableVerticalSwipes, тема, safe area
 wireTouch();           // жесты на стакане + экранные кнопки + меню

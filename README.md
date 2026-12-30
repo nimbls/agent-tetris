@@ -37,6 +37,21 @@ npm test   # то же, что node --test
 
 Тесты — `test/*.test.js` на встроенном `node:test`, без зависимостей. CI запускает `npm test` на каждый PR в `main`.
 
+## Сетевой ПвП (лист 7)
+
+Режим «ПвП по сети» в меню (радио `ПвП по сети`) поверх локального ПвП и соло.
+
+- Комната: `src/net.js` — клиент WebSocket `wss://<WORKER_URL>/room/<id>` (`WORKER_URL` — `src/config.js`, Worker выкладывает оператор, `wrangler` здесь не запускается).
+- Создание комнаты: id из 8 символов `[A-Za-z0-9]` (`createRoomId`, по умолчанию `Math.random`; сервер принимает шире — `[A-Za-z0-9_-]{1,64}`, это допустимый формат `startapp` в Telegram).
+- Вход: `WebApp.initDataUnsafe.start_param` (Telegram) или `?room=<id>` в адресной строке (`src/telegram.js`: `currentRoom`, `roomFromInitData`, `parseSearch`) — при наличии комнаты режим переключается на сетевой автоматически.
+- «Позвать друга»: в Telegram — `WebApp.openTelegramLink('https://t.me/share/url?url=' + encodeURIComponent('https://t.me/giga_tetris_ulta_deluxe_bot/gigatetris?startapp=<id>'))`, вне Telegram — копирование ссылки (`openInviteLink`).
+- Протокол — JSON с полем `type` (тот же формат, что `worker/src/room-logic.js`, лист 6): `join` → `joined`/`start`; `state` (снимок стакана, счёт, линии) не чаще 5 раз/с и сразу после фиксации фигуры (`force`); `cleared n≥2` → сопернику `garbage {n-1}`; `over`/отключение → `result {winner}`; третий в комнате → `error room_full`; битое сообщение → `error bad_message`.
+- Поток фигур общий: оба клиента строят `rngPieceProvider(seed, size, dim)` из `src/rng.js` от seed комнаты — k-я выданная фигура совпадает.
+- На экране: свой стакан и уменьшенный стакан соперника (`drawCells` в `src/render2d.js`, масштаб 0.55 на `#board2`), счёт обоих в HUD, мусор через `Game.queueGarbage(n)` (как в локальном ПвП), итоговый экран с победителем (`result` → «Победа!»/«Поражение»).
+- Разрыв соединения = поражение отключившегося, переподключения нет (`NetClient.disconnect` закрывает транспорт, `onClose` ставит `ended`; новые `send*`/`tick` не шлют).
+- Недоступный Worker: конструктор WebSocket бросает → `NetClient.connect` ловит исключение, уходит в `handlers.error`/`close`, игра не падает и показывает понятное сообщение (`NET_ERROR_TEXT`: `room_full`, `bad_message`, `socket_error`, `close`). Если глобального `WebSocket` нет — то же самое (тест подменяет глобальный конструктор классом с бросающим конструктором, `try/finally` возвращает прежнее значение).
+- Чистая часть (`roomSocketUrl`, `createRoomId`, `parseMessage`, `serializeMessage`, `rngPieceProvider`, `STATE_INTERVAL_MS`, `NET_ERROR_TEXT`, `CLIENT_ROOM_ID_RE`) покрыта `test/net.test.js` с подставным транспортом, без настоящего WebSocket.
+
 ## Telegram Mini App и выкладка
 
 Требования к Mini App, сетевому ПвП и приёмке — `docs/spec.md`, решения — `docs/decisions/`.
