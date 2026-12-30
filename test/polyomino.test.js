@@ -77,7 +77,7 @@ test('normalize идемпотентен, не меняет форму и не �
     assert.deepEqual(once, twice);
     // форма та же с точностью до сдвига: минимумы обнулены, относительные
     // смещения клеток совпадают с исходными.
-    const mins = Array(dim).fill(0);
+    const mins = Array(dim).fill(Infinity);
     for (const c of cells) for (let i = 0; i < dim; i++) mins[i] = Math.min(mins[i], c[i]);
     const shifted = cells.map((c) => c.map((v, i) => v - mins[i]));
     assert.deepEqual(keySet(once), keySet(shifted));
@@ -385,6 +385,22 @@ test('существует хиральная пара (зеркала — ра�
     }
   }
   assert.ok(chiralPair > 0, 'в 3D/4 нет ни одной хиральной пары — зеркала склеены');
+});
+
+// D1: pickRandom кэширует список фигур по (size,dim) и не мутирует кэш:
+// второй вызов для 3D-6 быстрее 20 мс (первый — генерация списка ~444 мс).
+test('pickRandom: кэш (size,dim), второй вызов < 20 мс, кэш не мутирован', () => {
+  const listBefore = generatePolyominoes(6, 3).map((s) => s.map((c) => [...c]));
+  const t0 = performance.now();
+  pickRandom(6, 3, () => 0.5);
+  const t1 = performance.now();
+  const second = pickRandom(6, 3, () => 0.5);
+  const t2 = performance.now();
+  assert.ok(t2 - t1 < 20, `второй pickRandom(6,3) ${(t2 - t1).toFixed(2)} ms >= 20 ms`);
+  assert.ok(second.length === 6, 'pickRandom(6,3) вернул фигуру из 6 клеток');
+  const listAfter = generatePolyominoes(6, 3);
+  assert.deepEqual(listAfter.map((s) => s.map((c) => c.join(',')).join('|')).sort().join(';'),
+    listBefore.map((s) => s.map((c) => c.join(',')).join('|')).sort().join(';'), 'кэш/список фигур мутирован');
 });
 
 test('pickRandom от seed: поток фигур детерминирован и воспроизводим', () => {

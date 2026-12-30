@@ -132,6 +132,7 @@ export class Game {
       x: this.piece.x,
       y: this.piece.y + d,
       z: this.piece.z || 0,
+      cx: this.piece.cx ? this.piece.cx.map((v) => v) : undefined,
     };
     return this.lockAndSpawn();
   }

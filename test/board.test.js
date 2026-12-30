@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Board, move, rotatePiece, hardDropDistance, spawn, scoreFor } from '../src/board.js';
+import { generatePolyominoes, normalize } from '../src/polyomino.js';
 
 function fillRow(board, y, value) {
   for (let x = 0; x < board.w; x++) for (let z = 0; z < board.d; z++) board.cells.add(board.key(x, y, z));
@@ -242,6 +243,74 @@ test('addGarbage: n<=0 ничего не делает и не переполня
   assert.equal(b.addGarbage(0, rngSeq([0.0])), false);
   assert.equal(b.addGarbage(-1, rngSeq([0.0])), false);
   assert.equal(b.cells.size, 0);
+});
+
+// D2: поворот вокруг центра фигуры сразу после появления (все 2D 4/5/6):
+// поворот удаётся в свободном стакане, смещение визуального центра ≤ 1
+// клетки; 4 поворота возвращают исходную форму и позицию на поле.
+test('rotatePiece D2: поворот сразу после появления (2D 4/5/6), орбита замкнута', () => {
+  for (const size of [4, 5, 6]) {
+    for (const shape of generatePolyominoes(size, 2)) {
+      const board = new Board(10, 20);
+      const p = spawn(board, shape.map((c) => [...c]));
+      const centerOf = (pp) => {
+        const min = [1e9, 1e9], max = [-1e9, -1e9];
+        for (const c of pp.cells) { min[0] = Math.min(min[0], c[0]); max[0] = Math.max(max[0], c[0]); min[1] = Math.min(min[1], c[1]); max[1] = Math.max(max[1], c[1]); }
+        return [pp.x + (min[0] + max[0]) / 2, pp.y + (min[1] + max[1]) / 2];
+      };
+      const c0 = centerOf(p);
+      const r = rotatePiece(p, 1, 1, board);
+      assert.ok(!board.collides(r), `size=${size}: поворот после появления отклонён коллизией`);
+      const c1 = centerOf(r);
+      const shift = Math.max(Math.abs(c1[0] - c0[0]), Math.abs(c1[1] - c0[1]));
+      assert.ok(shift <= 1, `size=${size}: сдвиг центра ${shift} > 1`);
+
+      let cur = r;
+      for (let i = 0; i < 3; i++) {
+        const nxt = rotatePiece(cur, 1, 1, board);
+        assert.ok(!board.collides(nxt), `size=${size}: поворот ${i + 2} отклонён коллизией`);
+        cur = nxt;
+      }
+      const c4 = centerOf(cur);
+      assert.deepEqual(
+        normalize(cur.cells).map((c) => c.join(',')).sort().join('|'),
+        normalize(shape).map((c) => c.join(',')).sort().join('|'),
+        `size=${size}: форма орбиты не совпала после 4 поворотов`
+      );
+      assert.equal(cur.x, p.x, `size=${size}: x ушёл за 4 поворота`);
+      assert.equal(cur.y, p.y, `size=${size}: y ушёл за 4 поворота`);
+      assert.ok(Math.max(Math.abs(c4[0] - c0[0]), Math.abs(c4[1] - c0[1])) <= 1, `size=${size}: центр ушёл за 4 поворота`);
+    }
+  }
+});
+
+test('rotatePiece D2: 3D орбита замкнута (4 поворота вокруг каждой оси, центр не дрейфует)', () => {
+  for (const size of [4, 5, 6]) {
+    for (const shape of generatePolyominoes(size, 3)) {
+      const board = new Board(7, 10, 6);
+      const p = spawn(board, shape.map((c) => [...c]));
+      const centerOf = (pp) => {
+        const min = [1e9, 1e9, 1e9], max = [-1e9, -1e9, -1e9];
+        for (const c of pp.cells) { for (let i = 0; i < 3; i++) { min[i] = Math.min(min[i], c[i]); max[i] = Math.max(max[i], c[i]); } }
+        return [pp.x + (min[0] + max[0]) / 2, pp.y + (min[1] + max[1]) / 2, (pp.z || 0) + (min[2] + max[2]) / 2];
+      };
+      for (const axis of ['x', 'y', 'z']) {
+        let cur = p;
+        for (let i = 0; i < 4; i++) {
+          const nxt = rotatePiece(cur, axis, 1, board);
+          assert.ok(!board.collides(nxt), `size=${size} axis=${axis}: поворот ${i + 1} отклонён`);
+          cur = nxt;
+        }
+        assert.deepEqual(
+          normalize(cur.cells).map((c) => c.join(',')).sort().join('|'),
+          normalize(shape).map((c) => c.join(',')).sort().join('|'),
+          `size=${size} axis=${axis}: форма орбиты не совпала`
+        );
+        const c0 = centerOf(p), c4 = centerOf(cur);
+        assert.ok(Math.max(Math.abs(c4[0] - c0[0]), Math.abs(c4[1] - c0[1]), Math.abs(c4[2] - c0[2])) <= 1, `size=${size} axis=${axis}: центр ушёл за 4 поворота`);
+      }
+    }
+  }
 });
 
 test('scoreFor: 100 * 2^(cleared-1) * level', () => {

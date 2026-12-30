@@ -3,7 +3,7 @@
 // Фигура (piece): {cells, x, y, z}, cells — массив относительных клеток
 // [x, y] (2D) или [x, y, z] (3D).
 
-import { rotate } from './polyomino.js';
+import { rotateAroundCenter, centerOfCells, pivotOfCells } from './polyomino.js';
 
 function zOf(cell) {
   return cell.length > 2 ? cell[2] : 0;
@@ -134,15 +134,35 @@ export function move(piece, dx, dy, dz) {
     x: piece.x + dx,
     y: piece.y + dy,
     z: (piece.z || 0) + (dz || 0),
+    cx: piece.cx ? piece.cx.map((v) => v) : undefined,
   };
 }
 
-// Поворот фигуры с простейшим wall kick: пробуем (0,0,0) и смещения ±1
-// по x и z, выбираем первый вариант без коллизии. Если ни один не подошёл —
-// вращение не удалось, возвращаем копию исходной фигуры.
+// Поворот фигуры вокруг пивота (floor-центр бокса клеток, D2): визуально
+// фигура остаётся на месте (сдвиг центра ≤ 0.5 клетки при свободном повороте
+// после привязки якоря), 4 поворота возвращают исходную форму (орбита
+// замкнута и в 2D, и в 3D: клетки целые, rot^4 = id без round-ошибки).
+// piece.cx — абсолютный визуальный центр фигуры при появлении (ставит spawn:
+// piece.x + centerOfCells(cells)); каждый поворот привязывает якорь к cx
+// (cand.x = round(cx - centerNorm) + kick), поэтому позиция на поле не
+// дрейфует за много поворотов — ошибка округления ≤ 0.5 клетки за поворот
+// и не накапливается (привязка всегда к одному и тому же cx). Без cx
+// (фигуры вне spawn) цель = piece.x + centerOfCells(текущих клеток).
+// Простейший wall kick: пробуем (0,0,0) и смещения ±1 по x и z (сдвиг на 1
+// клетку — описан в тестах), выбираем первый вариант без коллизии. Если ни
+// один не подошёл — вращение не удалось, возвращаем копию исходной фигуры
+// (состояние не меняется, вход не мутирует).
 export function rotatePiece(piece, axis, dir, board) {
-  const cells = rotate(piece.cells, axis, dir)
-    .map((c) => c.map((v) => (v === 0 ? 0 : v))); // убираем -0 из поворота
+  const pivotOld = pivotOfCells(piece.cells);
+  const target = piece.cx ? piece.cx.map((v) => v) : [piece.x + pivotOld[0], piece.y + pivotOld[1], (piece.z || 0) + (pivotOld[2] || 0)];
+  // пивот поворота — ОТНОСИТЕЛЬНЫЙ floor-центр бокса клеток (координаты
+  // клеток, целый узел сетки): piece.cx - piece.x (piece.cx — абсолютный
+  // якорь от spawn). Поворот вокруг абсолютного piece.cx дал бы дробные
+  // клетки и дрейф орбиты; стабильность визуального центра обеспечивает
+  // привязка якоря к абсолютному target (piece.cx) ниже, а не фиксированный
+  // пивот. Без cx (фигуры вне spawn) пивот = pivotOfCells текущих клеток.
+  const origin = piece.cx ? [piece.cx[0] - piece.x, piece.cx[1] - piece.y, (piece.cx[2] || 0) - (piece.z || 0)] : pivotOld;
+  const { cells, centerNorm } = rotateAroundCenter(piece.cells, axis, dir, origin);
   const kicks = [
     [0, 0, 0],
     [1, 0, 0],
@@ -153,13 +173,17 @@ export function rotatePiece(piece, axis, dir, board) {
   for (const [kx, ky, kz] of kicks) {
     const cand = {
       cells,
-      x: piece.x + kx,
-      y: piece.y + ky,
-      z: (piece.z || 0) + kz,
+      // якорь: round(target - centerNorm) — привязка визуального центра
+      // (cand.x + centerNorm) к абсолютному target (piece.cx); kick ±1 по
+      // осям x/z; по осям, не затронутым поворотом, разность 0. Якорь целый.
+      x: Math.round(target[0] - centerNorm[0]) + kx,
+      y: Math.round(target[1] - centerNorm[1]) + ky,
+      z: Math.round((target[2] || 0) - (centerNorm[2] || 0)) + kz,
+      cx: piece.cx ? piece.cx.map((v) => v) : undefined,
     };
     if (!board.collides(cand)) return cand;
   }
-  return { cells: piece.cells.map((c) => [...c]), x: piece.x, y: piece.y, z: piece.z || 0 };
+  return { cells: piece.cells.map((c) => [...c]), x: piece.x, y: piece.y, z: piece.z || 0, cx: piece.cx ? piece.cx.map((v) => v) : undefined };
 }
 
 // На сколько клеток вниз (+y) фигура упадёт до упора.
@@ -174,7 +198,10 @@ export function hardDropDistance(board, piece) {
 }
 
 // Появление фигуры по центру сверху: x = floor((w-maxX)/2),
-// z = floor((d-maxZ)/2), y = 0 (верх стакана).
+// z = floor((d-maxZ)/2), y = 0 (верх стакана). o — центр ограничивающего
+// бокса клеток (дробный при чётной ширине/высоте): якорь поворота (D2),
+// rotatePiece привязывает визуальный центр к piece.x + o при каждом повороте,
+// чтобы позиция на поле не дрейфовала за много поворотов.
 export function spawn(board, cells) {
   const c = cells.map((cc) => [...cc]);
   let maxX = 0;
@@ -183,11 +210,20 @@ export function spawn(board, cells) {
     maxX = Math.max(maxX, cc[0]);
     maxZ = Math.max(maxZ, zOf(cc));
   }
+  const pivot = pivotOfCells(c);
+  const x = Math.floor((board.w - maxX) / 2);
+  const z = Math.floor((board.d - maxZ) / 2);
   return {
     cells: c,
-    x: Math.floor((board.w - maxX) / 2),
+    x,
     y: 0,
-    z: Math.floor((board.d - maxZ) / 2),
+    z,
+    // cx — абсолютный якорь поворота (D2): piece.x + pivotOfCells(cells) —
+    // floor-центр бокса клеток (целый узел сетки; решение об округлении
+    // центра у фигур с чётной шириной: вниз, floor, одинаково по всем
+    // осям). rotatePiece привязывает визуальный центр к cx при каждом
+    // повороте, позиция на поле не дрейфует за много поворотов.
+    cx: [x + pivot[0], 0 + pivot[1], z + (pivot[2] || 0)],
   };
 }
 
