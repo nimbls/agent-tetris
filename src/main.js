@@ -6,7 +6,7 @@
 import { Game } from './game.js';
 import { Versus } from './versus.js';
 import { fitBoardCanvas, drawBoard, drawNext, drawHud, showMsg, CELL, drawCells } from './render2d.js';
-import { fitBoardCanvas3d, drawBoard3d, drawNext3d, pieceArrows } from './render3d.js';
+import { fitBoardCanvas3d, drawBoard3d, drawNext3d, pieceArrows, ISO_CELL } from './render3d.js';
 import { bootstrapTelegram, hideBackButton, showBackButton, onBack, isTelegram, currentRoom, openInviteLink } from './telegram.js';
 import { recognizeGestures } from './touch.js';
 import { nextView, screenToWorld, screenAxisToWorld } from './camera.js';
@@ -415,8 +415,8 @@ function render() {
   if (mode === 'pvp') {
     const g1 = game.game(1), g2 = game.game(2);
     if (g1.dim === 3) {
-      fitBoardCanvas3d(boardEl, g1.board);
-      fitBoardCanvas3d(board2El, g2.board);
+      fitBoardCanvas3d(boardEl, g1.board, ISO_CELL, view);
+      fitBoardCanvas3d(board2El, g2.board, ISO_CELL, view);
       arrowLayout = pieceArrows(g1.board, g1.piece, { view });
       arrowLayout2 = pieceArrows(g2.board, g2.piece, { view });
       drawBoard3d(ctx, g1.board, g1.piece, { view, arrowLayout, arrows: { highlight: pressedArrow } });
@@ -443,7 +443,7 @@ function render() {
     const g = game;
     if (g) {
       if (g.dim === 3) {
-        fitBoardCanvas3d(boardEl, g.board);
+        fitBoardCanvas3d(boardEl, g.board, ISO_CELL, view);
         arrowLayout = pieceArrows(g.board, g.piece, { view });
         drawBoard3d(ctx, g.board, g.piece, { view, arrowLayout, arrows: { highlight: pressedArrow } });
         drawNext3d(nctx, g.next, { view });
@@ -474,7 +474,7 @@ function render() {
   } else {
     const g = game;
     if (g.dim === 3) {
-      fitBoardCanvas3d(boardEl, g.board);
+      fitBoardCanvas3d(boardEl, g.board, ISO_CELL, view);
       arrowLayout = pieceArrows(g.board, g.piece, { view });
       drawBoard3d(ctx, g.board, g.piece, { view, arrowLayout, arrows: { highlight: pressedArrow } });
       drawNext3d(nctx, g.next, { view });

@@ -7,7 +7,7 @@ import { project, projectView, compareDepth, faceColor, ISO_CELL, ISO_COS, ISO_S
 import { compareDepth as compareDepthView } from './camera.js';
 import { hardDropDistance } from './board.js';
 import {
-  layoutArrows, drawArrow, drawAxisLine, drawKeyLabel, ARROW_R, ARROW_LEN,
+  layoutArrows, drawArrow, drawAxisLine, drawKeyLabel, ARROW_R, ARROW_LEN, HEAD_L,
 } from './arrows.js';
 
 const PAD = 8;
@@ -21,18 +21,43 @@ const COL = {
   next: [111, 220, 140],
 };
 
+// Экранные границы стакана: минимальный ограничивающий прямоугольник проекции
+// всех 8 углов стакана (x in {0,w}, z in {0,d}, y in {0,h}) для данного вида.
+// Проекция аффинна по (x, z), поэтому прямоугольник углов покрывает и рёбра.
+function boardBounds3d(board, cell, view) {
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const x of [0, board.w]) {
+    for (const z of [0, board.d]) {
+      for (const y of [0, board.h]) {
+        const p = projectView(x, y, z, cell, view);
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+    }
+  }
+  return { minX, maxX, minY, maxY };
+}
+
 // Смещение начала координат, чтобы весь стакан (x in [0,w], z in [0,d],
-// y in [0,h]) попадал в канвас: самая дальняя левая точка — (0, h, d).
-export function origin3d(board, cell = ISO_CELL) {
+// y in [0,h]) попадал в канвас при любом виде: левый верхний угол ограничивающего
+// прямоугольника проекции — в (PAD, PAD). Вид 0: самая дальняя левая точка
+// (0, h, d) — поведение исходное.
+export function origin3d(board, cell = ISO_CELL, view = 0) {
+  const b = boardBounds3d(board, cell, view);
   return {
-    x: PAD + board.d * cell * ISO_COS,
-    y: PAD,
+    x: PAD - b.minX,
+    y: PAD - b.minY,
   };
 }
 
-export function fitBoardCanvas3d(canvas, board, cell = ISO_CELL) {
-  canvas.width = Math.ceil((board.w + board.d) * cell * ISO_COS) + PAD * 2;
-  canvas.height = Math.ceil((board.w + board.d) * cell * ISO_SIN + board.h * cell) + PAD * 2 + 4;
+// Размер канваса под стакан: ограничивающий прямоугольник проекции стакана для
+// данного вида + поля PAD по периметру (+4 по высоте на толщину штрихов).
+export function fitBoardCanvas3d(canvas, board, cell = ISO_CELL, view = 0) {
+  const b = boardBounds3d(board, cell, view);
+  canvas.width = Math.ceil(b.maxX - b.minX) + PAD * 2;
+  canvas.height = Math.ceil(b.maxY - b.minY) + PAD * 2 + 4;
 }
 
 // Углы куба (x,y,z — абсолютные координаты клетки, cell — размер клетки,
@@ -169,8 +194,8 @@ export function pieceScreenCenter(board, piece, opts = {}) {
   if (!piece) return null;
   const cell = opts.cell || ISO_CELL;
   const view = opts.view || 0;
-  const ox = opts.ox !== undefined ? opts.ox : origin3d(board, cell).x;
-  const oy = opts.oy !== undefined ? opts.oy : origin3d(board, cell).y;
+  const ox = opts.ox !== undefined ? opts.ox : origin3d(board, cell, view).x;
+  const oy = opts.oy !== undefined ? opts.oy : origin3d(board, cell, view).y;
   const cells = board.pieceCells(piece);
   if (!cells.length) return null;
   let sx = 0, sy = 0;
@@ -193,8 +218,8 @@ export function pieceArrows(board, piece, opts = {}) {
 export function drawBoard3d(ctx, board, piece, opts = {}) {
   const cell = opts.cell || ISO_CELL;
   const view = opts.view || 0;
-  const ox = opts.ox !== undefined ? opts.ox : origin3d(board, cell).x;
-  const oy = opts.oy !== undefined ? opts.oy : origin3d(board, cell).y;
+  const ox = opts.ox !== undefined ? opts.ox : origin3d(board, cell, view).x;
+  const oy = opts.oy !== undefined ? opts.oy : origin3d(board, cell, view).y;
   ctx.fillStyle = COL.bg;
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   drawWell(ctx, board, ox, oy, cell, view);
