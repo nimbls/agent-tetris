@@ -1,104 +1,69 @@
-// D4: вписывание стакана (2D и 3D) в вьюпорт по высоте вместе с шапкой, HUD и
-// экранными кнопками. Чистая функция без DOM и canvas — тестируется в
-// test/layout.test.js. Все константы зеркалируют CSS index.html (правила
-// @media max-width:480px и pointer:coarse) и должны меняться вместе с ним.
-//
-// Модель вертикального стека одного стакана (index.html:113-142, #wrap1):
-//   header (index.html:15-19, :85) + #stage padding 6 (:24) + .wrap padding 4 (:25)
-//   + канвас стакана (fitBoardCanvas / fitBoardCanvas3d) + #touchBtns (:41-42)
-//   + #hud (:28-29, :85) + .wrap padding 4 + #stage padding 6
-// #hint1/#hint2 (подсказка клавиатуры) на телефоне скрыты (index.html, новое
-// правило) — в высоту стека не входят. #msg — position:fixed, поток не трогает.
+// Лист 4 (п.3.1, п.3.2, R1/R3/R5/R7): вписывание стакана в доступное поле
+// (.field: clientWidth/clientHeight — всё место, которое ему осталось) и
+// окна «следующая». Чистые функции без DOM и canvas — тестируются в
+// test/layout.test.js. Никакой модели высот (HEADER_H, HUD_H, TOUCH_*,
+// chromeHeight, touchRows, touchHeight) больше нет: размер поля измеряется
+// в main.js (ResizeObserver на #field1/#field2) и передаётся как availW/availH.
 
-import { CELL, PAD, glassSize2d } from './render2d.js';
+import { glassSize2d } from './render2d.js';
 import { glassSize3d } from './render3d.js';
-import { ISO_CELL } from './iso.js';
+import { ISO_COS, ISO_SIN } from './iso.js';
 
-// --- константы раскладки (зеркало CSS index.html; менять вместе с ним)
-export const HEADER_H = 73;  // header: pad 6*2 (:15) + controls min-height 44 (:19)
-                             // + netStatus .hint margin-top 6 (:85) + строка 12px*1.4≈17
-export const STAGE_PAD = 6;  // #stage padding (:24)
-export const WRAP_PAD = 4;   // .wrap padding (:25)
-export const HUD_H = 186;    // #hud: счёт 18px*1.4≈25 + уровень·линии 17 + рекорд 25
-                             // + «Следующая фигура» 17 + margin-top 6 (:85) + #next
-                             // max-height 96 на телефоне (новое CSS) = 25+17+25+23+96
-export const TOUCH_BTN = 44; // .t-btn min-width/min-height (:42)
-export const TOUCH_GAP = 6;  // #touchBtns gap (:41)
-export const TOUCH_PAD = 6;  // #touchBtns padding (:41)
-export const TOUCH_SLOT = TOUCH_BTN + TOUCH_GAP; // px на кнопку в ряду (44+6)
-// Число видимых экранных кнопок в соло-раскладке (index.html:116-133):
-// без data-dim — в обоих режимах; data-dim="2" — только 2D; data-dim="3" — только 3D.
-export const TOUCH_BTNS_2D = 6;  // left right ↓ ⤓ ⟳ ⏸
-export const TOUCH_BTNS_3D = 14; // + ⤊ ⤋, 6×rot, ⟲ ⟳
-
-// Кнопки в ряду: ширина контента #wrap = viewW - 2*(STAGE_PAD+WRAP_PAD).
-export function touchRows(nBtns, viewW) {
-  const perRow = Math.max(1, Math.floor(Math.max(0, viewW - 2 * (STAGE_PAD + WRAP_PAD)) / TOUCH_SLOT));
-  return Math.ceil(nBtns / perRow);
-}
-
-// Высота #touchBtns: padding 6*2 + ряды кнопок (44) + gap между рядами (6).
-export function touchHeight(nBtns, viewW) {
-  const r = touchRows(nBtns, viewW);
-  return 2 * TOUCH_PAD + r * TOUCH_BTN + (r - 1) * TOUCH_GAP;
-}
-
-// Фиксированная часть высоты стека без канваса стакана.
-// Если переданы измеренные высоты (getBoundingClientRect после отрисовки),
-// используются они, а не модель: headerH — шапка, hudH — #hud, touchH —
-// #touchBtns (0 = блок скрыт, как на ПК). Не измеренное (undefined) — модель.
-export function chromeHeight(nBtns, viewW, { headerH, hudH, touchH, stagePad, wrapPad } = {}) {
-  const hH = headerH !== undefined ? headerH : HEADER_H;
-  const hud = hudH !== undefined ? hudH : HUD_H;
-  const tH = touchH !== undefined ? touchH : touchHeight(nBtns, viewW);
-  const sP = stagePad !== undefined ? stagePad : STAGE_PAD;
-  const wP = wrapPad !== undefined ? wrapPad : WRAP_PAD;
-  return hH + 2 * sP + 2 * wP + tH + hud;
-}
-
-// Максимальный размер клетки, при котором стакан (канвас) вписывается:
-// ширина канваса ≤ доступной ширины, высота канваса ≤ viewH - chromeHeight.
-// Клетка никогда не растёт больше исходной (CELL / ISO_CELL) и не меньше 4 px
-// (иначе играть бессмысленно — на совсем низком вьюпорте просто не влезет).
+// Пределы клетки (п.3.1): наибольшая целая клетка из [MIN_CELL, MAX_CELL],
+// при которой стакан помещается в availW×availH. Потолка «≤ CELL/ISO_CELL»
+// НЕТ (решение оператора: на широком поле клетка растёт до MAX_CELL).
 export const MIN_CELL = 4;
+export const MAX_CELL = 96;
 
-export function fitGlass(opts = {}) {
-  const dim = opts.dim === 3 ? 3 : 2;
-  const viewW = Math.max(1, opts.viewW || 390);
-  const viewH = Math.max(1, opts.viewH || 844);
-  const cols = opts.cols ?? (dim === 3 ? 6 : 10);
-  const rows = opts.rows ?? (dim === 3 ? 12 : 20);
-  const d = opts.d ?? (dim === 3 ? 4 : 1);
-  const view = dim === 3 ? (opts.view || 0) : 0;
-  const maxCell = dim === 3 ? ISO_CELL : CELL;
-  // Число кнопок: явный признак (измеренная видимость #touchBtns на устройстве),
-  // иначе модель по размерности (обратная совместимость).
-  const nBtns = opts.nBtns !== undefined ? opts.nBtns : (dim === 3 ? TOUCH_BTNS_3D : TOUCH_BTNS_2D);
-  const fixedH = chromeHeight(nBtns, viewW, {
-    headerH: opts.headerH, hudH: opts.hudH, touchH: opts.touchH,
-    stagePad: opts.stagePad, wrapPad: opts.wrapPad,
-  });
-  const maxGlassH = Math.max(0, viewH - fixedH);
-  const maxGlassW = Math.max(0, viewW - 2 * (STAGE_PAD + WRAP_PAD));
-  const board = dim === 3 ? { w: cols, h: rows, d } : { w: cols, h: rows };
-  const glass = dim === 3 ? (c) => glassSize3d(board, c, view) : (c) => glassSize2d(board, c);
+// Вписать стакан в availW×availH: наибольшая целая клетка от MAX_CELL вниз
+// до MIN_CELL, при которой glassSize2d/3d(board, cell, view) ≤ avail.
+// Чистая функция: board собирается из cols/rows/d; dim 2 → glassSize2d
+// (без view), dim 3 → glassSize3d (с view). Если не влезает даже на
+// MIN_CELL — честно отдаём MIN_CELL (не «прибиваем» к полю, не заглушка).
+export function fitGlass({ dim, availW, availH, cols, rows, d, view } = {}) {
+  const d2 = dim === 3 ? 3 : 2;
+  const board = d2 === 3
+    ? { w: cols ?? 6, h: rows ?? 12, d: d ?? 4 }
+    : { w: cols ?? 10, h: rows ?? 20 };
+  const glass = d2 === 3
+    ? (c) => glassSize3d(board, c, view || 0)
+    : (c) => glassSize2d(board, c);
+  const w = Math.max(0, availW || 0);
+  const h = Math.max(0, availH || 0);
   let cell = null;
-  for (let c = maxCell; c >= MIN_CELL; c--) {
+  for (let c = MAX_CELL; c >= MIN_CELL; c--) {
     const g = glass(c);
-    if (g.w <= maxGlassW && g.h <= maxGlassH) { cell = c; break; }
+    if (g.w <= w && g.h <= h) { cell = c; break; }
   }
-  if (cell === null) cell = MIN_CELL; // не влезает даже на минимальной клетке — честно отдаём размер
+  if (cell === null) cell = MIN_CELL; // не влезает — честный отказ
   const g = glass(cell);
-  const usedHud = opts.hudH !== undefined ? opts.hudH : HUD_H;
-  const usedTouch = opts.touchH !== undefined ? opts.touchH : touchHeight(nBtns, viewW);
-  return {
-    cell,
-    canvasW: g.w,
-    canvasH: g.h,
-    totalH: fixedH + g.h,      // вся колонка: шапка + поля + стакан + кнопки + HUD
-    glassH: g.h,               // только канвас стакана
-    hudH: usedHud,             // только HUD (фактический или модельный)
-    touchH: usedTouch,         // только экранные кнопки (фактические; 0 = скрыты)
-    fixedH,
-  };
+  return { cell, canvasW: g.w, canvasH: g.h };
+}
+
+// Лист 4 (п.3.2): клетка окна «следующая». Канвас квадратный со стороной
+// availPx (main.js: ширина панели минус поля на ПК, 44–48 px в полосе).
+// Клетка — наибольшая целая из [MIN_CELL, MAX_CELL], при которой фигура
+// размера pieceSize (по условию — до 6) помещается в квадрат availPx×availPx:
+// 2D — pieceSize·cell ≤ availPx (drawNext центрирует фигуру без полей);
+// 3D — размах проекции фигуры (кубы в [0,pieceSize) по x/z/y):
+//   ширина  2·(pieceSize−1)·cell·ISO_COS  (x−z от −(s−1) до +(s−1)),
+//   высота  (2·(pieceSize−1)·ISO_SIN + (pieceSize−1))·cell  (x+z и y вниз).
+// При pieceSize ≤ 1 ограничений нет — наибольшая клетка MAX_CELL.
+export function fitNext(availPx, pieceSize, dim) {
+  const side = Math.max(0, availPx || 0);
+  const s = Math.max(1, pieceSize || 1);
+  let limit = Infinity;
+  if (s > 1) {
+    if (dim === 3) {
+      limit = Math.min(
+        side / (2 * (s - 1) * ISO_COS),
+        side / (2 * (s - 1) * ISO_SIN + (s - 1)),
+      );
+    } else {
+      limit = side / s;
+    }
+  }
+  let cell = MAX_CELL;
+  if (limit < MAX_CELL) cell = Math.max(MIN_CELL, Math.floor(limit));
+  return { cell, side };
 }

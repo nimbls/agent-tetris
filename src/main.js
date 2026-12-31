@@ -5,8 +5,8 @@
 
 import { Game } from './game.js';
 import { Versus } from './versus.js';
-import { fitBoardCanvas, drawBoard, drawNext, drawHud, showMsg, CELL, drawCells, applyCanvasTheme } from './render2d.js';
-import { fitBoardCanvas3d, drawBoard3d, drawNext3d, pieceArrows } from './render3d.js';
+import { drawBoard, drawNext, drawHud, showMsg, CELL, drawCells, applyCanvasTheme } from './render2d.js';
+import { drawBoard3d, drawNext3d, pieceArrows } from './render3d.js';
 import { ISO_CELL } from './iso.js';
 import { isHandledKey, isKeyupReset } from './keys.js';
 import { bootstrapTelegram, hideBackButton, showBackButton, onBack, isTelegram, currentRoom, openInviteLink, appliedThemeVars } from './telegram.js';
@@ -17,11 +17,12 @@ import { getBest, refreshBest, setBest } from './records.js';
 import { normalizeSettings, isTwoBoards } from './menu-state.js';
 import { NetClient, createRoomId, rngPieceProvider, NET_ERROR_TEXT, NET_FINISH_TEXT, netFinishText } from './net.js';
 import { resultText } from './result-text.js';
-import { fitGlass, TOUCH_BTNS_2D, TOUCH_BTNS_3D } from './layout.js';
+import { fitGlass, fitNext } from './layout.js';
 
 const $ = (id) => document.getElementById(id);
 const boardEl = $('board'), nextEl = $('next'), ctx = boardEl.getContext('2d'), nctx = nextEl.getContext('2d');
 const board2El = $('board2'), next2El = $('next2'), ctx2 = board2El.getContext('2d'), nctx2 = next2El.getContext('2d');
+const field1El = $('field1'), field2El = $('field2');
 const sizeSel = $('sizeSel'), dim2 = $('dim2'), dim3 = $('dim3'), modeSolo = $('modeSolo'), modePvp = $('modePvp');
 const btnNew = $('btnNew'), btnPause = $('btnPause');
 const elScore = $('score'), elLevel = $('level'), elLines = $('lines');
@@ -93,7 +94,10 @@ let arrowLayout2 = null;  // board2 (player 2 в pvp)
 // через toggleArrows(); render при скрытых не рисует и держит arrowLayout = null.
 let arrowsVisible = !(window.matchMedia && window.matchMedia('(pointer:coarse)').matches);
 let pressedArrow = null;  // {axis, dir} — подсветка стрелки на рендере
-let fitCell = null;       // клетка, вписанная в вьюпорт (src/layout.js: fitGlass)
+let fitCell = null;       // клетка, вписанная в вьюпорт поля 1 (src/layout.js: fitGlass)
+let fitCell2 = null;      // клетка поля 2 (pvp: второй стакан; net: стакан соперника в #field2)
+let nextCell = null;      // клетка окна «следующая» #next (src/layout.js: fitNext)
+let nextCell2 = null;     // клетка окна «следующая» #next2 (поле 2 / соперник)
 let recordAnnounced = false; // соло: рекорд для текущих dim/size уже проверен в конце игры (setBest вызывается один раз, не каждый кадр)
 // Лист 7: сетевой ПвП — клиент комнаты, снимок соперника, флаги матча.
 let net = null;        // NetClient текущей комнаты (null вне сетевого режима)
@@ -155,39 +159,63 @@ function setupBackButton() {
   }
 }
 
-// D4: вписать стакан в вьюпорт по высоте (вместе с шапкой, HUD и кнопками).
-// fitGlass (src/layout.js) считает клетку так, что канвас стакана + фикс.
-// часть стека ≤ window.innerHeight; здесь применяем размер: атрибуты канваса
-// (fitBoardCanvas/fitBoardCanvas3d) и CSS-размер 1:1 (иначе height:auto
-// раздувает канвас по ширине — исходный дефект: 344×657 при 390×844).
+// Лист 4 (п.3.1, п.3.2, R1/R3/R5/R7): вписать стакан в доступное поле.
+// Размер канваса задаёт ТОЛЬКО applyFit (буфер = CSS-размер 1:1, R5);
+// render() только рисует (fitBoardCanvas*/fitBoardCanvas3d из render убраны).
+// availW/availH — clientWidth/clientHeight элемента .field (#field1/#field2),
+// их читает ResizeObserver на каждом поле (ниже). Модель высот (шапка/HUD/
+// кнопки) удалена — поле уже измерено браузером, layout.js считает чистую
+// клетку по размеру поля. Окно «следующая»: квадратный канвас, сторона —
+// ширина панели минус поля (ПК) или 44–48 px (полоса); клетка fitNext так,
+// чтобы фигура размера 6 помещалась (п.3.2).
 function applyFit() {
   if (!game) return;
   const b = game.board || (game.players && game.players[0] && game.players[0].board);
   if (!b) return;
-  const vw = window.innerWidth || document.documentElement.clientWidth || 390;
-  const vh = window.innerHeight || document.documentElement.clientHeight || 844;
   const dim = game.dim === 3 ? 3 : 2;
-  // D4/D13: фактические высоты DOM после отрисовки (getBoundingClientRect),
-  // а не зашитая модель. На ПК #touchBtns скрыт (pointer:coarse не матчит) —
-  // его высота 0 и кнопок в стеке нет; на телефоне матчит media и кнопки видны.
-  const isTouch = window.matchMedia && window.matchMedia('(pointer:coarse)').matches;
-  const rectOf = (el) => (el && el.getBoundingClientRect ? el.getBoundingClientRect().height : 0) || 0;
-  const headerH = rectOf(document.querySelector('header'));
-  const hudVisible = hud2 && hud2.style.display !== 'none' ? hud2 : document.getElementById('hud');
-  const hudH = rectOf(hudVisible);
-  const touchEl = document.getElementById('touchBtns');
-  const touchH = touchEl && touchEl.style.display !== 'none' && isTouch ? rectOf(touchEl) : 0;
-  const nBtns = isTouch ? (dim === 3 ? TOUCH_BTNS_3D : TOUCH_BTNS_2D) : 0;
-  const f = fitGlass({ dim, viewW: vw, viewH: vh, cols: b.w, rows: b.h, d: b.d || 1, view,
-    nBtns, headerH, hudH, touchH });
-  fitCell = f.cell;
-  const set = (el) => {
+  const view0 = dim === 3 ? view : 0;
+  const fieldSize = (el) => {
+    const w = el && el.clientWidth ? el.clientWidth : (window.innerWidth || document.documentElement.clientWidth || 390);
+    const h = el && el.clientHeight ? el.clientHeight : (window.innerHeight || document.documentElement.clientHeight || 844);
+    return { w, h };
+  };
+  const f1 = fitGlass({ dim, availW: fieldSize(field1El).w, availH: fieldSize(field1El).h, cols: b.w, rows: b.h, d: b.d || 1, view: view0 });
+  // поле 2: локальный ПвП — свой fitGlass на #field2; сетевой — стакан соперника в #field2 тем же fitGlass.
+  const b2 = (game.players && game.players[1] && game.players[1].board) || b;
+  const f2 = fitGlass({ dim, availW: fieldSize(field2El).w, availH: fieldSize(field2El).h, cols: b2.w, rows: b2.h, d: b2.d || 1, view: view0 });
+  fitCell = f1.cell;
+  fitCell2 = f2.cell;
+  const set = (el, f) => {
     if (!el) return;
+    el.width = f.canvasW;   // буфер 1:1 с CSS-размером (HiDPI — лист 5)
+    el.height = f.canvasH;
     el.style.width = f.canvasW + 'px';
     el.style.height = f.canvasH + 'px';
   };
-  set(boardEl);
-  set(board2El);
+  set(boardEl, f1);
+  set(board2El, f2);
+  // окно «следующая»: сторона канваса — ширина панели (hud.clientWidth − поля 16)
+  // или 44–48 px в полосе (узкое/pvp/net-узкое); клетка — fitNext (фигура 6).
+  const nextSide = (hudEl) => {
+    if (!hudEl) return 120;
+    const cw = hudEl.clientWidth || 120;
+    const raw = cw - 16; // поля .wrap (padding 8*2) на ПК
+    return cw >= 180 ? raw : Math.min(48, Math.max(44, raw)); // полоса: 44–48 px
+  };
+  const s1 = nextSide(hud2 && hud2.style.display !== 'none' ? hud2 : document.getElementById('hud'));
+  const s2 = nextSide(hud2);
+  const n1 = fitNext(s1, 6, dim);
+  const n2 = fitNext(s2, 6, dim);
+  nextCell = n1.cell;
+  nextCell2 = n2.cell;
+  const setNext = (el, n, side) => {
+    if (!el) return;
+    el.width = side; el.height = side;
+    el.style.width = side + 'px';
+    el.style.height = side + 'px';
+  };
+  setNext(nextEl, n1, s1);
+  setNext(next2El, n2, s2);
 }
 
 // Ширина клетки в экранных пикселях для жестов. Канвас сжимается явным CSS
@@ -474,24 +502,20 @@ function render() {
   if (mode === 'pvp') {
     const g1 = game.game(1), g2 = game.game(2);
     if (g1.dim === 3) {
-      fitBoardCanvas3d(boardEl, g1.board, fitCell || ISO_CELL, view);
-      fitBoardCanvas3d(board2El, g2.board, fitCell || ISO_CELL, view);
       const layout1 = arrowsVisible ? pieceArrows(g1.board, g1.piece, { view, cell: fitCell || ISO_CELL, w: boardEl.width, h: boardEl.height }) : null;
-      const layout2 = arrowsVisible ? pieceArrows(g2.board, g2.piece, { view, cell: fitCell || ISO_CELL, w: board2El.width, h: board2El.height }) : null;
+      const layout2 = arrowsVisible ? pieceArrows(g2.board, g2.piece, { view, cell: fitCell2 || ISO_CELL, w: board2El.width, h: board2El.height }) : null;
       arrowLayout = layout1;
       arrowLayout2 = layout2;
       drawBoard3d(ctx, g1.board, g1.piece, { view, cell: fitCell || ISO_CELL, arrowLayout: layout1, arrowsVisible, arrows: { highlight: pressedArrow } });
-      drawBoard3d(ctx2, g2.board, g2.piece, { view, cell: fitCell || ISO_CELL, arrowLayout: layout2, arrowsVisible, arrows: { highlight: pressedArrow } });
-      drawNext3d(nctx, g1.next, { view, cell: fitCell || ISO_CELL });
-      drawNext3d(nctx2, g2.next, { view, cell: fitCell || ISO_CELL });
+      drawBoard3d(ctx2, g2.board, g2.piece, { view, cell: fitCell2 || ISO_CELL, arrowLayout: layout2, arrowsVisible, arrows: { highlight: pressedArrow } });
+      drawNext3d(nctx, g1.next, { view, cell: nextCell || ISO_CELL });
+      drawNext3d(nctx2, g2.next, { view, cell: nextCell2 || ISO_CELL });
     } else {
       arrowLayout = arrowLayout2 = null;
-      fitBoardCanvas(boardEl, g1.board, fitCell || CELL);
-      fitBoardCanvas(board2El, g2.board, fitCell || CELL);
       drawBoard(ctx, g1.board, g1.piece, fitCell || CELL);
-      drawBoard(ctx2, g2.board, g2.piece, fitCell || CELL);
-      drawNext(nctx, g1.next, fitCell || CELL);
-      drawNext(nctx2, g2.next, fitCell || CELL);
+      drawBoard(ctx2, g2.board, g2.piece, fitCell2 || CELL);
+      drawNext(nctx, g1.next, nextCell || CELL);
+      drawNext(nctx2, g2.next, nextCell2 || CELL);
     }
     drawHud(elScore, elLevel, elLines, g1);
     drawHud(elScore2, elLevel2, elLines2, g2);
@@ -504,28 +528,24 @@ function render() {
     const g = game;
     if (g) {
       if (g.dim === 3) {
-        fitBoardCanvas3d(boardEl, g.board, fitCell || ISO_CELL, view);
         const layoutNet = arrowsVisible ? pieceArrows(g.board, g.piece, { view, cell: fitCell || ISO_CELL, w: boardEl.width, h: boardEl.height }) : null;
         arrowLayout = layoutNet;
         drawBoard3d(ctx, g.board, g.piece, { view, cell: fitCell || ISO_CELL, arrowLayout: layoutNet, arrowsVisible, arrows: { highlight: pressedArrow } });
-        drawNext3d(nctx, g.next, { view, cell: fitCell || ISO_CELL });
+        drawNext3d(nctx, g.next, { view, cell: nextCell || ISO_CELL });
       } else {
         arrowLayout = null;
-        fitBoardCanvas(boardEl, g.board, fitCell || CELL);
         drawBoard(ctx, g.board, g.piece, fitCell || CELL);
-        drawNext(nctx, g.next, fitCell || CELL);
+        drawNext(nctx, g.next, nextCell || CELL);
       }
       drawHud(elScore, elLevel, elLines, g);
       if (elBest) elBest.textContent = getBest(g.dim, g.size) ?? '—';
-      // уменьшенный стакан соперника (лист 7): тот же рисунок клеток, масштаб 0.55
-      fitBoardCanvas(board2El, g.board, fitCell || CELL);
-      ctx2.save();
+      // стакан соперника вписан в #field2 тем же fitGlass (applyFit: fitCell2 по
+      // clientWidth/clientHeight #field2); масштаб 0.55 и drawCells(…, CELL, …)
+      // заменены на рисование вписанной клеткой (лист 4, п.3.1/R3).
       ctx2.clearRect(0, 0, board2El.width, board2El.height);
       if (opponent && opponent.grid && opponent.grid.length) {
-        ctx2.scale(0.55, 0.55);
-        drawCells(ctx2, opponent.grid, CELL, '#c96');
+        drawCells(ctx2, opponent.grid, fitCell2 || CELL, '#c96');
       }
-      ctx2.restore();
       if (elScore2) elScore2.textContent = opponent ? opponent.score : '—';
       if (elLines2) elLines2.textContent = opponent ? opponent.lines : '—';
       if (elLevel2) elLevel2.textContent = opponent ? String(1 + Math.floor((opponent.lines || 0) / 10)) : '—';
@@ -536,16 +556,14 @@ function render() {
   } else {
     const g = game;
     if (g.dim === 3) {
-      fitBoardCanvas3d(boardEl, g.board, fitCell || ISO_CELL, view);
       const layoutSolo = arrowsVisible ? pieceArrows(g.board, g.piece, { view, cell: fitCell || ISO_CELL, w: boardEl.width, h: boardEl.height }) : null;
       arrowLayout = layoutSolo;
       drawBoard3d(ctx, g.board, g.piece, { view, cell: fitCell || ISO_CELL, arrowLayout: layoutSolo, arrowsVisible, arrows: { highlight: pressedArrow } });
-      drawNext3d(nctx, g.next, { view, cell: fitCell || ISO_CELL });
+      drawNext3d(nctx, g.next, { view, cell: nextCell || ISO_CELL });
     } else {
       arrowLayout = null;
-      fitBoardCanvas(boardEl, g.board, fitCell || CELL);
       drawBoard(ctx, g.board, g.piece, fitCell || CELL);
-      drawNext(nctx, g.next, fitCell || CELL);
+      drawNext(nctx, g.next, nextCell || CELL);
     }
     drawHud(elScore, elLevel, elLines, g);
     if (elBest) elBest.textContent = getBest(g.dim, g.size) ?? '—'; // рекорд пары (dim,size), без записи
@@ -714,9 +732,14 @@ btnNetCreate.addEventListener('click', netStart);
 btnInvite.addEventListener('click', netInvite);
 sizeSel.addEventListener('change', () => saveSettings(menuSettings()));
 
-// D4: при изменении вьюпорта (поворот телефона, клавиатура Telegram) вписываем
-// стакан заново. Игровой цикл продолжает работать — render() берёт fitCell.
-window.addEventListener('resize', () => { applyFit(); render(); });
+// Лист 4 (п.3.1, R1/R3): размер поля измеряет браузер — ResizeObserver на
+// #field1/#field2 (clientWidth/clientHeight .field). window resize больше не
+// слушаем: изменение раскладки (поворот, клавиатура Telegram, режим pvp/net)
+// меняет размер .field, observer это ловит. Игровой цикл продолжает работать.
+const fitObserver = new ResizeObserver(() => { applyFit(); render(); });
+if (field1El) fitObserver.observe(field1El);
+if (field2El) fitObserver.observe(field2El);
+// фолбэк для окружений без ResizeObserver (не падает, applyFit сам измерит поле)
 
 applySettingsToMenu(readSettings());
 if (btnInvite) btnInvite.disabled = true;
