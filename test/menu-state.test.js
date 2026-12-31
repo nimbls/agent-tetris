@@ -1,7 +1,7 @@
 // Тесты чистого состояния меню (src/menu-state.js). Без DOM — в node его нет.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_MENU, normalizeSettings, menuReducer, isTwoBoards, hudView, startPaused } from '../src/menu-state.js';
+import { DEFAULT_MENU, normalizeSettings, menuReducer, isTwoBoards, hudView, startPaused, pauseText } from '../src/menu-state.js';
 
 test('DEFAULT_MENU — начальное состояние листа 3', () => {
   assert.deepEqual(DEFAULT_MENU, { size: 4, dim: 2, mode: 'solo', open: true });
@@ -80,4 +80,19 @@ test('startPaused: меню закрыто — игра стартует как 
 test('startPaused: вход по комнате (?room=/start_param) — сразу сетевой режим без паузы (D6)', () => {
   assert.equal(startPaused({ open: true, room: 'abc12345' }), false);
   assert.equal(startPaused({ open: true, room: 'room7' }), false);
+});
+
+test('pauseText: пауза при открытом меню — пусто, «Пауза» под меню не показывается (D10)', () => {
+  assert.equal(pauseText({ paused: true, menuOpen: true }), '');
+});
+
+test('pauseText: пауза при закрытом меню — «Пауза» снова видна (D10)', () => {
+  assert.equal(pauseText({ paused: true, menuOpen: false }), 'Пауза');
+});
+
+test('pauseText: без паузы — пусто, меню открыто или закрыто (D10)', () => {
+  assert.equal(pauseText({ paused: false, menuOpen: false }), '');
+  assert.equal(pauseText({ paused: false, menuOpen: true }), '');
+  assert.equal(pauseText({ paused: true }), 'Пауза');
+  assert.equal(pauseText({}), '');
 });
