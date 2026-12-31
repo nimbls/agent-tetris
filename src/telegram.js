@@ -313,9 +313,14 @@ export function bootstrapTelegram() {
 // Кнопка ⛶ видна, только если true. В Telegram — isVersionAtLeast('8.0') и есть
 // WebApp.requestFullscreen; вне Telegram — document.fullscreenEnabled.
 // Без Telegram и без document.fullscreenEnabled — false, без исключений.
+// В Telegram — только если WebApp.initData непустая строка (реальный запуск в
+// Telegram); внедрённый window.Telegram.WebApp с пустым initData (обычный
+// браузер, версия 6.0) Telegram не считается — работает браузерный Fullscreen API.
+const isTelegramWebApp = (wa) => wa && typeof wa.initData === 'string' && wa.initData.trim() !== '';
+
 export function fullscreenSupported() {
   const wa = (typeof window !== 'undefined' && window.Telegram && window.Telegram.WebApp) || null;
-  if (wa) return isVersionAtLeast('8.0') && typeof wa.requestFullscreen === 'function';
+  if (isTelegramWebApp(wa)) return isVersionAtLeast('8.0') && typeof wa.requestFullscreen === 'function';
   if (typeof document !== 'undefined' && document.fullscreenEnabled === true) return true;
   return false;
 }
@@ -342,7 +347,7 @@ export function toggleFullscreen(onError) {
     }
   };
   try {
-    if (wa) {
+    if (isTelegramWebApp(wa)) {
       if (wa.isFullscreen) { if (typeof wa.exitFullscreen === 'function') call(() => wa.exitFullscreen()); else fail('UNSUPPORTED'); }
       else if (typeof wa.requestFullscreen === 'function') call(() => wa.requestFullscreen());
       else fail('UNSUPPORTED');

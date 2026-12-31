@@ -238,23 +238,50 @@ test('applyTheme: применённые переменные доступны �
 });
 
 // --- Лист 7: полный экран и события окна (решение 1, R11, R12) --------------
+// Лист D (D9): «мы в Telegram» — только если WebApp.initData непустая строка;
+// внедрённый window.Telegram.WebApp с пустым initData (обычный браузер) — не
+// Telegram, работает браузерный Fullscreen API (document.fullscreenEnabled /
+// document.documentElement.requestFullscreen() / exitFullscreen(), событие
+// fullscreenchange для onFullscreenChanged).
 
-test('лист 7: fullscreenSupported — Telegram 7.10 → false (нужен 8.0+)', () => {
-  globalThis.window = { Telegram: { WebApp: { isVersionAtLeast: (v) => v === '7.10' ? true : false, requestFullscreen: () => {} } } };
+test('лист D (D9): fullscreenSupported — WebApp initData:"" version 6.0 + document.fullscreenEnabled → true', () => {
+  globalThis.window = { Telegram: { WebApp: { initData: '', isVersionAtLeast: (v) => v === '6.0', requestFullscreen: () => {} } } };
+  globalThis.document = { fullscreenEnabled: true };
   try {
-    assert.equal(fullscreenSupported(), false);
-  } finally { delete globalThis.window; }
+    assert.equal(fullscreenSupported(), true);
+  } finally { delete globalThis.window; delete globalThis.document; }
 });
 
-test('лист 7: fullscreenSupported — Telegram 8.0 + requestFullscreen → true', () => {
-  globalThis.window = { Telegram: { WebApp: { isVersionAtLeast: (v) => v === '8.0', requestFullscreen: () => {} } } };
+test('лист D (D9): fullscreenSupported — WebApp initData:"x" version 8.0 + requestFullscreen → true', () => {
+  globalThis.window = { Telegram: { WebApp: { initData: 'x', isVersionAtLeast: (v) => v === '8.0', requestFullscreen: () => {} } } };
   try {
     assert.equal(fullscreenSupported(), true);
   } finally { delete globalThis.window; }
 });
 
-test('лист 7: fullscreenSupported — Telegram 8.0 без requestFullscreen → false', () => {
-  globalThis.window = { Telegram: { WebApp: { isVersionAtLeast: (v) => v === '8.0' } } };
+test('лист D (D9): fullscreenSupported — WebApp initData:"x" version 6.0 → false (Telegram 8.0+ нужен)', () => {
+  globalThis.window = { Telegram: { WebApp: { initData: 'x', isVersionAtLeast: (v) => v === '6.0', requestFullscreen: () => {} } } };
+  try {
+    assert.equal(fullscreenSupported(), false);
+  } finally { delete globalThis.window; }
+});
+
+test('лист 7: fullscreenSupported — Telegram 7.10 (initData:"x") → false (нужен 8.0+)', () => {
+  globalThis.window = { Telegram: { WebApp: { initData: 'x', isVersionAtLeast: (v) => v === '7.10' ? true : false, requestFullscreen: () => {} } } };
+  try {
+    assert.equal(fullscreenSupported(), false);
+  } finally { delete globalThis.window; }
+});
+
+test('лист 7: fullscreenSupported — Telegram 8.0 (initData:"x") + requestFullscreen → true', () => {
+  globalThis.window = { Telegram: { WebApp: { initData: 'x', isVersionAtLeast: (v) => v === '8.0', requestFullscreen: () => {} } } };
+  try {
+    assert.equal(fullscreenSupported(), true);
+  } finally { delete globalThis.window; }
+});
+
+test('лист 7: fullscreenSupported — Telegram 8.0 (initData:"x") без requestFullscreen → false', () => {
+  globalThis.window = { Telegram: { WebApp: { initData: 'x', isVersionAtLeast: (v) => v === '8.0' } } };
   try {
     assert.equal(fullscreenSupported(), false);
   } finally { delete globalThis.window; }
@@ -271,9 +298,9 @@ test('лист 7: fullscreenSupported — вне Telegram: document.fullscreenEn
   } finally { delete globalThis.document; }
 });
 
-test('лист 7: toggleFullscreen в Telegram — requestFullscreen / exitFullscreen по isFullscreen', () => {
+test('лист 7: toggleFullscreen в Telegram (initData:"x") — requestFullscreen / exitFullscreen по isFullscreen', () => {
   let called = null;
-  globalThis.window = { Telegram: { WebApp: { isVersionAtLeast: () => true, requestFullscreen: () => { called = 'request'; }, exitFullscreen: () => { called = 'exit'; }, isFullscreen: false } } };
+  globalThis.window = { Telegram: { WebApp: { initData: 'x', isVersionAtLeast: () => true, requestFullscreen: () => { called = 'request'; }, exitFullscreen: () => { called = 'exit'; }, isFullscreen: false } } };
   try {
     toggleFullscreen();
     assert.equal(called, 'request');
@@ -297,7 +324,7 @@ test('лист 7: toggleFullscreen вне Telegram — documentElement.requestFu
 });
 
 test('лист 7: toggleFullscreen — ошибка/UNSUPPORTED → onError одной строкой, исключение не летит', () => {
-  globalThis.window = { Telegram: { WebApp: { isVersionAtLeast: () => true, isFullscreen: false } } }; // нет requestFullscreen
+  globalThis.window = { Telegram: { WebApp: { initData: 'x', isVersionAtLeast: () => true, isFullscreen: false } } }; // нет requestFullscreen
   let errCode = null;
   try {
     toggleFullscreen((code) => { errCode = code; });
