@@ -2,9 +2,17 @@
 // Без WebGL и зависимостей: чистые функции, принимают контекст и состояние.
 // Куб рисуется тремя видимыми гранями, цвет грани — по освещению (iso.js).
 // Порядок отрисовки — painter's algorithm: дальние кубы раньше ближних.
+//
+// Лист 1 (п.3.4): кубы и стенки строятся от КЛЕТОК ВИДА (camera.cellToView) и
+// рисуются прежней изометрией project() при виде 0. projectView() остаётся
+// только для отдельных точек (центры фигур, границы проекции окна «следующая»
+// — и те переведены на viewPoint, чтобы origin3d и рисование были в одном
+// базисе). Видимые грани при любом виде — всегда верх, +x' (xp), +z' (zp).
+// Порядок кубов (п.3.5): compareDepth iso.js для канонических клеток вида
+// (xv+zv−y по возрастанию, y по убыванию, затем xv, zv) — depthOrder().
 
 import { project, projectView, compareDepth, faceColor, ISO_CELL, ISO_COS, ISO_SIN } from './iso.js';
-import { compareDepth as compareDepthView } from './camera.js';
+import { cellToView, viewSize, viewPoint, viewShift } from './camera.js';
 import { hardDropDistance } from './board.js';
 import { canvasColors, applyCanvasTheme } from './render2d.js';
 import {
@@ -23,15 +31,22 @@ const COL = {
   next: [111, 220, 140],
 };
 
+// Дефолтный «стакан» окна «следующая»: клетки фигуры мировые, но канонический
+// сдвиг нужен один для всех клеток фигуры (центрирование компенсирует его).
+const NEXT_BOARD = { w: 4, d: 4, h: 12 };
+
 // Экранные границы стакана: минимальный ограничивающий прямоугольник проекции
-// всех 8 углов стакана (x in {0,w}, z in {0,d}, y in {0,h}) для данного вида.
-// Проекция аффинна по (x, z), поэтому прямоугольник углов покрывает и рёбра.
+// всех 8 углов стакана в КАНОНИЧЕСКИХ координатах вида (xv in {0,w'},
+// zv in {0,d'}, y in {0,h}; w',d' — viewSize). Проекция аффинна по (xv, zv),
+// поэтому прямоугольник углов покрывает и рёбра. Кубы/стенки/origin3d
+// строятся от тех же канонических клеток — базис один.
 function boardBounds3d(board, cell, view) {
+  const vs = viewSize(board, view);
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-  for (const x of [0, board.w]) {
-    for (const z of [0, board.d]) {
+  for (const xv of [0, vs.w]) {
+    for (const zv of [0, vs.d]) {
       for (const y of [0, board.h]) {
-        const p = projectView(x, y, z, cell, view);
+        const p = project(xv, y, zv, cell);
         if (p.x < minX) minX = p.x;
         if (p.x > maxX) maxX = p.x;
         if (p.y < minY) minY = p.y;
@@ -51,9 +66,10 @@ function boardBounds3d(board, cell, view) {
 export const arrowMargin3d = () => ARROW_LEN + ARROW_R + HEAD_L + 6;
 
 // Смещение начала координат, чтобы весь стакан (x in [0,w], z in [0,d],
-// y in [0,h]) попадал в канвас при любом виде: левый верхний угол ограничивающего
-// прямоугольника проекции — в (PAD + arrowMargin3d, PAD + arrowMargin3d). Вид 0:
-// самая дальняя левая точка (0, h, d) — поведение исходное плюс запас под стрелки.
+// y in [0,h]) попадал в канвас при любом виде: левый верхний угол
+// ограничивающего прямоугольника проекции — в (PAD + arrowMargin3d,
+// PAD + arrowMargin3d). Вид 0: самая дальняя левая точка (0, h, d) —
+// поведение исходное (базис канонический, согласован с кубами/стенками).
 export function origin3d(board, cell = ISO_CELL, view = 0) {
   const b = boardBounds3d(board, cell, view);
   const m = arrowMargin3d();
@@ -66,7 +82,8 @@ export function origin3d(board, cell = ISO_CELL, view = 0) {
 // Размер канваса под стакан: ограничивающий прямоугольник проекции стакана для
 // данного вида + поля PAD и запас под стрелки (arrowMargin3d) по периметру
 // (+4 по высоте на толщину штрихов). Чистая функция — для вписывания в вьюпорт
-// (src/layout.js) и теста (test/layout.test.js).
+// (src/layout.js) и теста (test/layout.test.js). Сдвиг канона не меняет w/h
+// (разность min/max), поэтому размер не зависит от базиса.
 export function glassSize3d(board, cell = ISO_CELL, view = 0) {
   const b = boardBounds3d(board, cell, view);
   const m = arrowMargin3d();
@@ -83,17 +100,21 @@ export function fitBoardCanvas3d(canvas, board, cell = ISO_CELL, view = 0) {
 }
 
 // Углы куба (x,y,z — абсолютные координаты клетки, cell — размер клетки,
-// view — вид камеры 0…3).
-function corners(x, y, z, cell, view) {
+// view — вид камеры 0…3) в КАНОНИЧЕСКИХ координатах вида (п.3.4): клетка мира
+// cellToView (поворот + сдвиг в [0,w')×[0,d')), затем прежняя изометрия
+// project() при виде 0. Видимые грани при любом виде — верх, +x', +z'.
+function corners(x, y, z, cell, view, board) {
+  const cv = cellToView([x, y, z], view, board);
+  const xp = cv.x + 1, zp = cv.z + 1;
   return {
-    tl: projectView(x, y, z, cell, view),        // (x, z)
-    tr: projectView(x + 1, y, z, cell, view),    // (x+1, z)
-    bl: projectView(x, y, z + 1, cell, view),    // (x, z+1)
-    br: projectView(x + 1, y, z + 1, cell, view),
-    tlb: projectView(x, y + 1, z, cell, view),
-    trb: projectView(x + 1, y + 1, z, cell, view),
-    blb: projectView(x, y + 1, z + 1, cell, view),
-    brb: projectView(x + 1, y + 1, z + 1, cell, view),
+    tl: project(cv.x, y, cv.z, cell),
+    tr: project(xp, y, cv.z, cell),
+    bl: project(cv.x, y, zp, cell),
+    br: project(xp, y, zp, cell),
+    tlb: project(cv.x, y + 1, cv.z, cell),
+    trb: project(xp, y + 1, cv.z, cell),
+    blb: project(cv.x, y + 1, zp, cell),
+    brb: project(xp, y + 1, zp, cell),
   };
 }
 
@@ -103,15 +124,17 @@ function path(ctx, pts) {
   ctx.closePath();
 }
 
-// Куб с тремя гранями и цветом по освещению. fill=false — только контур.
-// view — вид камеры (0…3): углы куба считаются через projectView.
-function drawCube(ctx, x, y, z, cell, rgb, ox, oy, opts = {}, view = 0) {
-  const c = corners(x, y, z, cell, view);
+// Куб с тремя видимыми гранями и цветом по освещению. fill=false — только
+// контур. view — вид камеры (0…3): углы куба считаются от канонической клетки
+// вида (corners → cellToView → project при виде 0). Видимые грани при любом
+// виде — всегда верх, +x' (xp), +z' (zp) (п.3.4).
+export function drawCube(ctx, x, y, z, cell, rgb, ox, oy, opts = {}, view = 0, board = NEXT_BOARD) {
+  const c = corners(x, y, z, cell, view, board);
   const shift = (p) => ({ x: p.x + ox, y: p.y + oy });
   const faces = [
     ['top', [c.tl, c.tr, c.br, c.bl]],
-    ['right', [c.tr, c.br, c.brb, c.trb]],
-    ['left', [c.bl, c.br, c.brb, c.blb]],
+    ['xp', [c.tr, c.br, c.brb, c.trb]],
+    ['zp', [c.bl, c.br, c.brb, c.blb]],
   ];
   if (opts.fill) {
     for (const [face, pts] of faces) {
@@ -130,47 +153,52 @@ function drawCube(ctx, x, y, z, cell, rgb, ox, oy, opts = {}, view = 0) {
   }
 }
 
-// Каркас стакана: дно (сетка) + две задние стенки (линии).
+// Каркас стакана (п.3.4) в канонических координатах вида: дно (сетка по
+// x', z' на y = h) + две задние стенки — x' = 0 и z' = 0 (вертикали и
+// верхние рёбра). Точки — viewPoint (единый базис с origin3d/corners).
 function drawWell(ctx, board, ox, oy, cell, view) {
-  const { w, h, d } = board;
-  const p = (x, y, z) => shift(projectView(x, y, z, cell, view), ox, oy);
+  const vs = viewSize(board, view);
+  const h = board.h;
+  const vp = (x, y, z) => viewPoint(x, y, z, view, board);
+  const pv = (xv, y, zv) => shift(project(xv, y, zv, cell), ox, oy);
+  const p = (x, y, z) => pv(vp(x, y, z).x, y, vp(x, y, z).z);
   ctx.strokeStyle = COL.well;
   ctx.lineWidth = 1;
-  // дно: линии вдоль x (по z) и вдоль z (по x) на y = h
-  for (let z = 0; z <= d; z++) {
+  // дно: линии вдоль x' (zv = const) и вдоль z' (xv = const) на y = h
+  for (let zv = 0; zv <= vs.d; zv++) {
     ctx.beginPath();
-    ctx.moveTo(p(0, h, z).x, p(0, h, z).y);
-    ctx.lineTo(p(w, h, z).x, p(w, h, z).y);
+    ctx.moveTo(pv(0, h, zv).x, pv(0, h, zv).y);
+    ctx.lineTo(pv(vs.w, h, zv).x, pv(vs.w, h, zv).y);
     ctx.stroke();
   }
-  for (let x = 0; x <= w; x++) {
+  for (let xv = 0; xv <= vs.w; xv++) {
     ctx.beginPath();
-    ctx.moveTo(p(x, h, 0).x, p(x, h, 0).y);
-    ctx.lineTo(p(x, h, d).x, p(x, h, d).y);
+    ctx.moveTo(pv(xv, h, 0).x, pv(xv, h, 0).y);
+    ctx.lineTo(pv(xv, h, vs.d).x, pv(xv, h, vs.d).y);
     ctx.stroke();
   }
-  // задняя правая стенка (z = 0): вертикали по x и верхнее ребро
+  // задняя стенка z' = 0: вертикали по x' и верхнее ребро
   ctx.strokeStyle = COL.wellEdge;
-  for (let x = 0; x <= w; x++) {
+  for (let xv = 0; xv <= vs.w; xv++) {
     ctx.beginPath();
-    ctx.moveTo(p(x, 0, 0).x, p(x, 0, 0).y);
-    ctx.lineTo(p(x, h, 0).x, p(x, h, 0).y);
+    ctx.moveTo(pv(xv, 0, 0).x, pv(xv, 0, 0).y);
+    ctx.lineTo(pv(xv, h, 0).x, pv(xv, h, 0).y);
     ctx.stroke();
   }
   ctx.beginPath();
-  ctx.moveTo(p(0, 0, 0).x, p(0, 0, 0).y);
-  ctx.lineTo(p(w, 0, 0).x, p(w, 0, 0).y);
+  ctx.moveTo(pv(0, 0, 0).x, pv(0, 0, 0).y);
+  ctx.lineTo(pv(vs.w, 0, 0).x, pv(vs.w, 0, 0).y);
   ctx.stroke();
-  // задняя левая стенка (x = 0): вертикали по z и верхнее ребро
-  for (let z = 0; z <= d; z++) {
+  // задняя стенка x' = 0: вертикали по z' и верхнее ребро
+  for (let zv = 0; zv <= vs.d; zv++) {
     ctx.beginPath();
-    ctx.moveTo(p(0, 0, z).x, p(0, 0, z).y);
-    ctx.lineTo(p(0, h, z).x, p(0, h, z).y);
+    ctx.moveTo(pv(0, 0, zv).x, pv(0, 0, zv).y);
+    ctx.lineTo(pv(0, h, zv).x, pv(0, h, zv).y);
     ctx.stroke();
   }
   ctx.beginPath();
-  ctx.moveTo(p(0, 0, 0).x, p(0, 0, 0).y);
-  ctx.lineTo(p(0, 0, d).x, p(0, 0, d).y);
+  ctx.moveTo(pv(0, 0, 0).x, pv(0, 0, 0).y);
+  ctx.lineTo(pv(0, 0, vs.d).x, pv(0, 0, vs.d).y);
   ctx.stroke();
 }
 
@@ -185,12 +213,22 @@ function drawGhost(ctx, board, piece, ox, oy, cell, view) {
   const abs = board.pieceCells(ghost);
   ctx.save();
   ctx.globalAlpha = 0.45;
-  for (const c of abs) drawCube(ctx, c[0], c[1], c[2], cell, COL.ghost, ox, oy, { fill: true, stroke: false }, view);
+  for (const c of abs) drawCube(ctx, c[0], c[1], c[2], cell, COL.ghost, ox, oy, { fill: true, stroke: false }, view, board);
   ctx.restore();
 }
 
+// Порядок рисования кубов (п.3.5): клетки мира → канонические клетки вида
+// (cellToView), затем compareDepth (xv+zv−y по возрастанию, y по убыванию,
+// затем xv, zv). Чистая функция — экспортируется для теста (render3d-order).
+export function depthOrder(cells, view, board) {
+  return cells
+    .map((c) => ({ c, v: cellToView(c.length === 3 ? c : [c[0], c[1], 0], view, board) }))
+    .sort((a, b) => compareDepth(a.v, b.v))
+    .map((o) => o.c);
+}
+
 // Все кубы (зафиксированные + текущая фигура), отсортированные painter's
-// с учётом вида камеры: дальние по каноническим экранным осям — раньше.
+// algorithm по каноническим клеткам вида (depthOrder/compareDepth, п.3.5).
 function drawCubes(ctx, board, piece, ox, oy, cell, view) {
   const cubes = [];
   for (const k of board.cells) {
@@ -204,25 +242,28 @@ function drawCubes(ctx, board, piece, ox, oy, cell, view) {
       pieceKeys.add(`${c[0]},${c[1]},${c[2]}`);
     }
   }
-  cubes.sort((a, b) => compareDepthView(a, b, view));
-  for (const c of cubes) {
-    drawCube(ctx, c[0], c[1], c[2], cell, pieceKeys.has(`${c[0]},${c[1]},${c[2]}`) ? COL.piece : COL.locked, ox, oy, { fill: true }, view);
+  const order = depthOrder(cubes, view, board);
+  for (const c of order) {
+    drawCube(ctx, c[0], c[1], c[2], cell, pieceKeys.has(`${c[0]},${c[1]},${c[2]}`) ? COL.piece : COL.locked, ox, oy, { fill: true }, view, board);
   }
 }
 
 export function pieceScreenCenter(board, piece, opts = {}) {
-  // Экранный центр текущей фигуры: среднее проекций центров клеток + ox/oy.
+  // Экранный центр текущей фигуры: среднее проекций центров клеток (в
+  // канонических координатах вида — единый базис с origin3d) + ox/oy.
   // Чистая (по состоянию), без DOM. null, если фигуры нет.
   if (!piece) return null;
   const cell = opts.cell || ISO_CELL;
   const view = opts.view || 0;
+  const board3 = opts.board || board;
   const ox = opts.ox !== undefined ? opts.ox : origin3d(board, cell, view).x;
   const oy = opts.oy !== undefined ? opts.oy : origin3d(board, cell, view).y;
   const cells = board.pieceCells(piece);
   if (!cells.length) return null;
   let sx = 0, sy = 0;
   for (const c of cells) {
-    const p = projectView(c[0] + 0.5, c[1] + 0.5, c[2] + 0.5, cell, view);
+    const vp = viewPoint(c[0] + 0.5, c[1] + 0.5, c[2] + 0.5, view, board3);
+    const p = project(vp.x, vp.y, vp.z, cell);
     sx += p.x; sy += p.y;
   }
   return { x: sx / cells.length + ox, y: sy / cells.length + oy };
@@ -240,16 +281,17 @@ export function pieceArrows(board, piece, opts = {}) {
 export function drawBoard3d(ctx, board, piece, opts = {}) {
   const cell = opts.cell || ISO_CELL;
   const view = opts.view || 0;
+  const board3 = opts.board || board;
   const ox = opts.ox !== undefined ? opts.ox : origin3d(board, cell, view).x;
   const oy = opts.oy !== undefined ? opts.oy : origin3d(board, cell, view).y;
   ctx.fillStyle = canvasColors().bg; // D5: фон 3D-канваса из темы, как 2D (applyCanvasTheme)
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-  drawWell(ctx, board, ox, oy, cell, view);
-  drawGhost(ctx, board, piece, ox, oy, cell, view);
-  drawCubes(ctx, board, piece, ox, oy, cell, view);
+  drawWell(ctx, board3, ox, oy, cell, view);
+  drawGhost(ctx, board3, piece, ox, oy, cell, view);
+  drawCubes(ctx, board3, piece, ox, oy, cell, view);
   // Стрелки поворота вокруг экранных осей у текущей фигуры (3D, лист 3).
   if (piece && opts.arrows !== false) {
-    const center = pieceScreenCenter(board, piece, { cell, view, ox, oy });
+    const center = pieceScreenCenter(board, piece, { cell, view, ox, oy, board: board3 });
     const layout = opts.arrowLayout || (center ? layoutArrows(center, { r: ARROW_R, off: ARROW_LEN }) : null);
     if (layout) {
       const hl = opts.arrows && opts.arrows.highlight;
@@ -270,20 +312,23 @@ export function drawBoard3d(ctx, board, piece, opts = {}) {
 export function drawNext3d(ctx, next, opts = {}) {
   const cell = opts.cell || 14;
   const view = opts.view || 0;
-  ctx.fillStyle = canvasColors().bg; // D5: фон окна «следующая фигура» из темы, как 2D
+  const board3 = opts.board || NEXT_BOARD;
+  ctx.fillStyle = canvasColors().bg; // D5: фон окна «следующая» из темы, как 2D
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   if (!next || !next.length) return;
-  // границы проекции фигуры — центрируем в канвасе
+  // границы проекции фигуры в канонических координатах вида — центрируем в канвасе
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const c of next) {
-    for (const p of [projectView(c[0], c[1], c[2], cell, view), projectView(c[0] + 1, c[1] + 1, c[2] + 1, cell, view)]) {
+    for (const d of [0, 1]) {
+      const vp = viewPoint(c[0] + d, c[1] + d, c[2] + d, view, board3);
+      const p = project(vp.x, vp.y, vp.z, cell);
       minX = Math.min(minX, p.x); minY = Math.min(minY, p.y);
       maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y);
     }
   }
   const ox = Math.floor((ctx.canvas.width - (maxX - minX)) / 2 - minX);
   const oy = Math.floor((ctx.canvas.height - (maxY - minY)) / 2 - minY);
-  for (const c of next) drawCube(ctx, c[0], c[1], c[2], cell, COL.next, ox, oy, { fill: true, stroke: 'rgba(0,0,0,.3)' }, view);
+  for (const c of next) drawCube(ctx, c[0], c[1], c[2], cell, COL.next, ox, oy, { fill: true, stroke: 'rgba(0,0,0,.3)' }, view, board3);
 }
 
 export function drawHud3d(elScore, elLevel, elLines, game) {

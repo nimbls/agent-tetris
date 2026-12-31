@@ -33,16 +33,12 @@ test('iso: project — детерминированность и масштаб 
   assert.deepEqual(project(2, 3, 1, 20), { x: (2 - 1) * 20 * ISO_COS, y: 3 * 20 + (2 + 1) * 20 * ISO_SIN });
 });
 
-test('iso: depthKey — дальние (меньше x+z, меньше y) дают меньший ключ', () => {
-  assert.ok(depthKey([0, 0, 0]) < depthKey([1, 0, 0]));
-  assert.ok(depthKey([0, 0, 0]) < depthKey([0, 0, 1]));
-  assert.ok(depthKey([0, 0, 0]) < depthKey([0, 1, 0]));
-  assert.ok(depthKey([2, 0, 0]) < depthKey([0, 0, 3])); // 2 < 3 по глубине
-  // 2D-клетки (без z) трактуются как z=0
-  assert.equal(depthKey([1, 2]), depthKey([1, 2, 0]));
-});
-
-test('iso: compareDepth — строгий полный порядок, дальние раньше ближних', () => {
+// п.3.5: порядок по возрастанию xv+zv−y (выше — ближе к зрителю), при равенстве
+// y по убыванию (ниже рисуется раньше), затем xv, затем zv. Старый тест
+// «сначала x+z, при равенстве меньше y — раньше» переписан: тай-брейк по y
+// изменён на убывание (было «меньше y — раньше» — противоречило п.3.5), а
+// «(0,0,0) самая дальняя» больше не верно: (0,1,0) имеет ключ −1 — дальше.
+test('iso: compareDepth — строгий полный порядок по правилу п.3.5 (xv+zv−y, y по убыванию)', () => {
   const cells = [
     [1, 0, 1], [0, 0, 0], [2, 1, 0], [0, 2, 3],
     [1, 0, 0], [0, 1, 0], [2, 0, 1], [1, 1, 1],
@@ -52,17 +48,17 @@ test('iso: compareDepth — строгий полный порядок, даль
   for (let i = 1; i < sorted.length; i++) {
     assert.ok(compareDepth(sorted[i - 1], sorted[i]) <= 0);
   }
-  // (0,0,0) — самая дальняя — первая; (0,2,3) — самая ближняя — последняя
-  assert.deepEqual(sorted[0], [0, 0, 0]);
-  assert.deepEqual(sorted[sorted.length - 1], [0, 2, 3]);
-  // явные пары «дальше → раньше»: меньше x+z — раньше; при равенстве меньше y — раньше
-  assert.ok(compareDepth([0, 0, 0], [1, 0, 0]) < 0);
-  assert.ok(compareDepth([0, 0, 0], [0, 0, 1]) < 0);
-  assert.ok(compareDepth([0, 0, 0], [0, 1, 0]) < 0);
-  assert.ok(compareDepth([1, 0, 1], [2, 0, 1]) < 0); // тот же x+z, тот же y, меньше x — раньше
-  assert.ok(compareDepth([0, 1, 0], [1, 0, 0]) < 0); // x+z: 0 < 1 — раньше
-  // равная глубина не ломает сортировку: дубликаты остаются на месте (стабильно),
-  // а клетки разной глубины переупорядочиваются по глубине
+  // (0,1,0): ключ −1 — самая дальняя — первая; (1,0,1): ключ 2, y=0 — последняя
+  assert.deepEqual(sorted[0], [0, 1, 0]);
+  assert.deepEqual(sorted[sorted.length - 1], [2, 0, 1]);
+  // явные пары «дальше → раньше»: больше xv+zv — позже; больше y (ниже) — раньше
+  assert.ok(compareDepth([0, 0, 0], [1, 0, 0]) < 0);  // xv+zv 0 < 1
+  assert.ok(compareDepth([0, 0, 0], [0, 0, 1]) < 0);  // zv 0 < 1
+  assert.ok(compareDepth([0, 1, 0], [0, 0, 0]) < 0);  // тот же xv+zv, y больше (ниже) — раньше
+  assert.ok(compareDepth([2, 1, 0], [1, 0, 1]) < 0);  // ключ 1 < 2 — раньше
+  assert.ok(compareDepth([1, 0, 1], [2, 0, 1]) < 0);  // тот же ключ, тот же y, меньше xv — раньше
+  assert.ok(compareDepth([0, 1, 0], [1, 0, 0]) < 0);  // ключи −1 и 1 — раньше
+  // равная глубина не ломает сортировку: дубликаты упорядочиваются стабильно
   const dupes = [[1, 0, 0], [1, 0, 0], [0, 0, 1], [0, 0, 1]];
   const s2 = [...dupes].sort(compareDepth);
   assert.deepEqual(s2, [[0, 0, 1], [0, 0, 1], [1, 0, 0], [1, 0, 0]]);
@@ -87,22 +83,25 @@ test('iso: compareDepth — 2D-клетки (без z) сравниваются 
   assert.ok(compareDepth([0, 0], [1, 0, 0]) < 0);
 });
 
-test('iso: faceBrightness — три грани дают три разных значения, стабильно', () => {
+// п.3.4: видимые грани — всегда верх, +x' (xp), +z' (zp). Имена граней
+// переименованы с right/left на канонические xp/zp (решение п.3.4); значения
+// яркости те же (нормали те же векторы в канонических осях).
+test('iso: faceBrightness — три видимые грани (top, xp, zp) дают три разных значения, стабильно', () => {
   const top = faceBrightness('top');
-  const right = faceBrightness('right');
-  const left = faceBrightness('left');
-  assert.ok(top !== right && right !== left && top !== left);
-  assert.ok(right > top && top > left); // свет справа-сверху: правая ярче всех
+  const xp = faceBrightness('xp');
+  const zp = faceBrightness('zp');
+  assert.ok(top !== xp && xp !== zp && top !== zp);
+  assert.ok(xp > top && top > zp); // свет справа-сверху: +x' ярче всех
   assert.equal(faceBrightness('top'), top);
-  assert.equal(faceBrightness('right'), right);
-  assert.equal(faceBrightness('left'), left);
+  assert.equal(faceBrightness('xp'), xp);
+  assert.equal(faceBrightness('zp'), zp);
   assert.ok(faceBrightness('nope') === 0);
 });
 
-test('iso: faceColor — три грани дают три разных оттенка, повтор стабилен', () => {
+test('iso: faceColor — три видимые грани дают три разных оттенка, повтор стабилен', () => {
   const rgb = [79, 140, 255];
-  const colors = { top: faceColor(rgb, 'top'), right: faceColor(rgb, 'right'), left: faceColor(rgb, 'left') };
-  assert.ok(colors.top !== colors.right && colors.right !== colors.left && colors.top !== colors.left);
+  const colors = { top: faceColor(rgb, 'top'), xp: faceColor(rgb, 'xp'), zp: faceColor(rgb, 'zp') };
+  assert.ok(colors.top !== colors.xp && colors.xp !== colors.zp && colors.top !== colors.zp);
   assert.equal(faceColor(rgb, 'top'), colors.top);
   // все оттенки — валидные rgb-строки в диапазоне 0..255
   for (const c of Object.values(colors)) {
@@ -111,9 +110,20 @@ test('iso: faceColor — три грани дают три разных отте
     const vals = m.slice(1).map(Number);
     vals.forEach((v) => assert.ok(v >= 0 && v <= 255));
   }
-  // яркость: правая грань светлее левой (компоненты больше)
+  // яркость: грань +x' светлее грани +z' (компоненты больше)
   const r = (s) => Number(s.match(/^rgb\((\d+)/)[1]);
-  assert.ok(r(colors.right) > r(colors.left));
+  assert.ok(r(colors.xp) > r(colors.zp));
   // базовый цвет не мутирует
   assert.deepEqual(rgb, [79, 140, 255]);
+});
+
+test('iso: depthKey — дальние (меньше xv+zv, больше y) дают меньший ключ (п.3.5)', () => {
+  assert.ok(depthKey([0, 1, 0]) < depthKey([0, 0, 0])); // больше y (ниже) — дальше? нет: ниже — ближе к зрителю
+  // ниже (больше y) → ключ МЕНЬШЕ → рисуется раньше (порядок по возрастанию ключа)
+  assert.ok(depthKey([0, 1, 0]) < depthKey([0, 0, 0]), 'ниже (y=1) раньше: ключ меньше');
+  assert.ok(depthKey([0, 0, 0]) < depthKey([1, 0, 0]), 'больше xv+zv — ближе (ключ больше)');
+  assert.ok(depthKey([0, 0, 0]) < depthKey([0, 0, 1]), 'больше zv — ближе');
+  assert.ok(depthKey([2, 0, 0]) < depthKey([0, 0, 3]), '2 < 3 по глубине');
+  // 2D-клетки (без z) трактуются как z=0
+  assert.equal(depthKey([1, 2]), depthKey([1, 2, 0]));
 });

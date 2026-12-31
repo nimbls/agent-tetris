@@ -8,6 +8,13 @@
 // Мировые оси: x — вправо, z — глубина («уходит в экран», +z = от зрителя),
 // y — высота (+y = вниз экрана). Канонические экранные координаты (вид 0):
 // xv — «влево-вправо» (+xv = вправо), zv — «к себе-от себя» (+zv = от себя).
+//
+// Лист 1 (п.3.4): клетка мира переводится в клетку ВИДА cellToView() —
+// поворот toView() и сдвиг, чтобы клетки вида лежали в [0, w')×[0, d'),
+// где w', d' — ширина и глубина стакана в этом виде (при нечётном виде
+// они меняются местами). Кубы, стенки, тень и стрелки рисуются от клеток
+// вида прежней изометрией project() при виде 0; projectView() остаётся
+// только для отдельных точек.
 
 export const VIEW_COUNT = 4; // 0, 1, 2, 3; 4 шага по 90° = исходный вид
 
@@ -46,6 +53,55 @@ export function fromView(dxv, dzv, view) {
     dx: dxv * cos - dzv * sin,
     dz: dxv * sin + dzv * cos,
   };
+}
+
+// Размеры стакана в координатах вида: при нечётном виде ширина и глубина
+// меняются местами (поворот на 90°/270°).
+export function viewSize(board, view) {
+  const { v } = cs(view);
+  return { w: v % 2 === 0 ? board.w : board.d, d: v % 2 === 0 ? board.d : board.w };
+}
+
+// Сдвиг канонических координат, чтобы клетки вида лежали в [0, w')×[0, d').
+// toView поворачивает решётку w×d; сдвиг компенсирует отрицательные
+// координаты (минимальный xv/zv у угла стакана). Сдвиг — константа для всех
+// клеток стакана, на порядок глубины не влияет. min xv/zv по x∈[0,w), z∈[0,d):
+// v=0: (0,0); v=1: (-(d-1), 0); v=2: (-(w-1), -(d-1)); v=3: (0, -(w-1))
+export function viewShift(view, board) {
+  const { v } = cs(view);
+  const w = board.w, d = board.d;
+  const sx = v === 1 ? d - 1 : v === 2 ? w - 1 : 0;
+  const sz = v === 2 ? d - 1 : v === 3 ? w - 1 : 0;
+  return { sx, sz };
+}
+
+// Клетка мира → клетка вида (п.3.4): поворот toView() и сдвиг в [0, w')×[0, d').
+// y (высота) не поворачивается. Биекция клеток стакана w×h×d на клетки вида
+// [0, w')×[0, h)×[0, d'): 4 шага камеры (view+4 ≡ view) возвращают исходную
+// клетку; вид 0 — тождество. Чистая функция.
+export function cellToView(cell, view, board) {
+  const c = cell.length === 3 ? cell : [cell[0], cell[1], 0];
+  const { xv, zv } = toView(c[0], c[2], view);
+  const { sx, sz } = viewShift(view, board);
+  return { x: xv + sx, y: c[1], z: zv + sz };
+}
+
+// Обратно: клетка вида → клетка мира (для обратимости и тестов).
+export function cellFromView(cv, view, board) {
+  const { sx, sz } = viewShift(view, board);
+  const w = fromView(cv.x - sx, cv.z - sz, view);
+  const norm = (n) => (n === 0 ? 0 : n); // убираем -0 после поворота на 180°
+  return { x: norm(Math.round(w.dx)), y: cv.y, z: norm(Math.round(w.dz)) };
+}
+
+// Точка мира (x,y,z — любые, не только целые клетки) → канонические
+// координаты вида (п.3.4): поворот toView и сдвиг viewShift, чтобы клетки
+// вида лежали в [0,w')×[0,d'). y не поворачивается. Для кубов/стенок/границ
+// проекции — единый базис с origin3d; projectView остаётся для точек.
+export function viewPoint(x, y, z, view, board) {
+  const { xv, zv } = toView(x, z, view);
+  const { sx, sz } = viewShift(view, board);
+  return { x: xv + sx, y, z: zv + sz };
 }
 
 // Экранное направление → мировой сдвиг (dx, dz) для клавиш/кнопок/жестов.
@@ -87,29 +143,47 @@ export function screenAxisToWorld(axis, view) {
   return { axis: a, sign: Math.sign(sign) };
 }
 
-// Ключ глубины клетки для вида: «насколько клетка в экране» (канонический
-// xv + zv). Меньше — дальше от зрителя. Высота y — отдельный уровень
-// сравнения (как в iso.compareDepth): верх стакана дальше, низ ближе.
+// Ключ глубины клетки для вида (п.3.5): «насколько клетка в экране»
+// (канонический xv + zv) минус высота y: y растёт вниз, поэтому выше —
+// ближе к зрителю (ключ больше). Меньше ключ — дальше, рисуется раньше.
+// Массив — клетка мира (поворачивается toView для вида), объект {x,y,z} —
+// уже каноническая клетка вида (сдвиг не влияет на порядок, здесь не нужен).
 export function depthKey(cell, view) {
-  const c = cell.length === 3 ? cell : [cell[0], cell[1], 0];
-  const { xv, zv } = toView(c[0], c[2], view);
-  return xv + zv + c[1] * 1024;
+  const c = cell.x !== undefined ? [cell.x, cell.y, cell.z]
+    : (cell.length === 3 ? cell : [cell[0], cell[1], 0]);
+  const { xv, zv } = cell.x !== undefined ? { xv: cell.x, zv: cell.z } : toView(c[0], c[2], view);
+  return xv + zv - c[1];
 }
 
-// Компаратор painter's algorithm для вида: от дальнего к ближнему.
-// Порядок уровней — как в iso.compareDepth (сначала x+z, потом y, потом
-// координаты): при виде 0 тождествен iso.compareDepth. Финальный тай-брейк
-// по каноническим координатам делает порядок полным, циклы невозможны,
+// Компаратор painter's algorithm (п.3.5) — одна формула в iso.compareDepth
+// для канонических клеток вида (объекты {x,y,z} или массивы [x,y,z]).
+// camera.compareDepth(a, b, view) принимает и клетки мира (массивы — для
+// них применяется toView вида; сдвиг cellToView — константа, на порядок не
+// влияет) и уже канонические клетки (объекты {x,y,z} — без поворота).
+// Формула: xv+zv−y по возрастанию (выше — ближе к зрителю), при равенстве
+// y по убыванию (ниже рисуется раньше), затем xv, затем zv. Финальный
+// тай-брейк по целым координатам делает порядок полным, циклы невозможны,
 // равная глубина не ломает сортировку.
 export function compareDepth(a, b, view) {
-  const ca = a.length === 3 ? a : [a[0], a[1], 0];
-  const cb = b.length === 3 ? b : [b[0], b[1], 0];
-  const ka = toView(ca[0], ca[2], view);
-  const kb = toView(cb[0], cb[2], view);
-  const sa = ka.xv + ka.zv;
-  const sb = kb.xv + kb.zv;
-  if (sa !== sb) return sa - sb;            // дальние (меньше xv+zv) — раньше
-  if (ca[1] !== cb[1]) return ca[1] - cb[1]; // выше по экрану (меньше y) — раньше
-  if (ka.xv !== kb.xv) return ka.xv - kb.xv;
-  return ka.zv - kb.zv;
+  return canonCompare(a, b, view);
+}
+
+// Клетка → канонический массив [xv, y, zv]: объект {x,y,z} уже канон
+// (сдвиг не нужен для порядка), массив — клетка мира, поворачивается toView.
+function canonCell(c, view) {
+  if (c.x !== undefined) return [c.x, c.y, c.z];
+  if (c.length === 3) {
+    const v = toView(c[0], c[2], view);
+    return [v.xv, c[1], v.zv];
+  }
+  return [c[0], c[1], 0];
+}
+
+function canonCompare(a, b, view) {
+  const ca = canonCell(a, view), cb = canonCell(b, view);
+  const ka = ca[0] + ca[2] - ca[1], kb = cb[0] + cb[2] - cb[1];
+  if (ka !== kb) return ka - kb;            // дальние (меньше xv+zv−y) — раньше
+  if (ca[1] !== cb[1]) return cb[1] - ca[1]; // ниже по экрану (больше y) — раньше
+  if (ca[0] !== cb[0]) return ca[0] - cb[0];
+  return ca[2] - cb[2];
 }
