@@ -46,3 +46,12 @@ export function hudView(mode, narrow) {
   if (mode === 'net') return 'panel-main-stripe2';
   return 'panel';
 }
+
+// Лист E (D6): при запуске под открытым меню игру не стартуют падающей фигурой
+// (redesign.md, раздел 2 «Меню»: настройки меняются переключателями, игра
+// стартует по «Играть»). Чистый ответ для main.js — без DOM: если меню открыто
+// И это не вход по комнате (?room=/start_param — там сразу сетевой режим без
+// меню, как раньше), игру создают и сразу ставят на паузу без сообщения «Пауза».
+export function startPaused({ open, room } = {}) {
+  return Boolean(open) && !Boolean(room);
+}

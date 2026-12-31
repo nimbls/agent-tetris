@@ -15,7 +15,7 @@ import { recognizeGestures } from './touch.js';
 import { nextView, screenToWorld, screenAxisToWorld } from './camera.js';
 import { hitTestArrows, drawGlyph, GLYPH_R } from './arrows.js';
 import { getBest, refreshBest, setBest } from './records.js';
-import { normalizeSettings, isTwoBoards } from './menu-state.js';
+import { normalizeSettings, isTwoBoards, startPaused } from './menu-state.js';
 import { NetClient, createRoomId, rngPieceProvider, NET_ERROR_TEXT, NET_FINISH_TEXT, netFinishText } from './net.js';
 import { resultText } from './result-text.js';
 import { fitGlass, fitNext, nextSide, fieldSizePx } from './layout.js';
@@ -129,6 +129,14 @@ function camTurn(g, axis, dir) {
 // BackButton: во время игры (соло И локальный ПвП) — пауза и выход в меню;
 // в меню скрыт. Явное решение для ПвП: кнопка видна, первый клик ставит
 // оба стакана на паузу (Versus.pause), второй — выход в меню.
+// Лист E (D8): кнопка паузы — глиф ⏸/▶ в одну строку на узкой #bar (390 px),
+// подсказка в title вместо текста «Пауза (P)»/«Продолжить (P)» (кнопка в две строки).
+function setPauseGlyph(btn, paused) {
+  if (!btn) return;
+  btn.textContent = paused ? '▶' : '⏸';
+  btn.title = paused ? 'Продолжить (P)' : 'Пауза (P)';
+}
+
 function backToMenu() {
   if (!game) return;
   game = null;
@@ -136,7 +144,7 @@ function backToMenu() {
   hud2.style.display = 'none';
   if (appEl) appEl.dataset.mode = 'solo';      // лист 3: #app[data-mode] рядом со скрытием wrap2
   showMsg(msgEl, msgText, '');
-  btnPause.textContent = 'Пауза (P)';
+  setPauseGlyph(btnPause, false);
   hideBackButton();
   render();
 }
@@ -151,7 +159,7 @@ function setupBackButton() {
       if (paused) { backToMenu(); return; }
       // Пауза через общий путь (Game.pause / Versus.pause — оба стакана в ПвП).
       const p = game.pause ? game.pause() : (game.players ? game.players[0].pause() : false);
-      btnPause.textContent = p ? 'Продолжить (P)' : 'Пауза (P)';
+      setPauseGlyph(btnPause, p);
       if (p) showMsg(msgEl, msgText, 'Пауза');
       else showMsg(msgEl, msgText, '');
     });
@@ -439,7 +447,7 @@ function beginNetGame(seed) {
   hint1.innerHTML = hintText(dim, 'net');
   hint2.innerHTML = 'Ожидание соперника…';
   showMsg(msgEl, msgText, '');
-  btnPause.textContent = 'Пауза (P)';
+  setPauseGlyph(btnPause, false);
   setupBackButton();
   render();
 }
@@ -495,7 +503,7 @@ function newGame() {
     ? '←/→ — x · ↑/↓ — глубина · numpad 8/2 и , / . — поворот y · numpad 7/1 и / — поворот x · numpad 0 — мягкое падение · Пробел — сброс'
     : '←/→ — влево/вправо · ↓ — мягкое падение · ↑ — сброс · numpad 7/1 и , / . — поворот') : '';
   showMsg(msgEl, msgText, '');
-  btnPause.textContent = 'Пауза (P)';
+  setPauseGlyph(btnPause, false);
   paintGlyphs();      // лист 3: глифы поворота в мобильных кнопках (тот же рисунок)
   syncTouchDim();     // лист 3: состав кнопок 2D/3D
   setupBackButton(); // BackButton: в игре — пауза/выход в меню, в меню скрыт
@@ -661,7 +669,7 @@ function onKey(e) {
   if (k === 'h' || k === 'H') { toggleArrows(); return; } // лист 2 (п.3.6): показать/скрыть стрелки
   if (k === 'c' || k === 'C') { view = nextView(view, 1); render(); return; }  // по часовой
   if (mode === 'pvp') {
-    if (k === 'p' || k === 'P') { const p = game.pause(); btnPause.textContent = p ? 'Продолжить (P)' : 'Пауза (P)'; return; }
+    if (k === 'p' || k === 'P') { const p = game.pause(); setPauseGlyph(btnPause, p); return; }
     if (k === 'Enter') { newGame(); return; }
     if (game.winner !== null) return; // после победы — только рестарт
     if (game.players[0].paused) return; // в паузе только P/Enter/R
@@ -713,7 +721,7 @@ function togglePause() {
   if (!game || game.gameOver) return;
   game.pause();
   showMsg(msgEl, msgText, game.paused ? 'Пауза' : '');
-  btnPause.textContent = game.paused ? 'Продолжить (P)' : 'Пауза (P)';
+  setPauseGlyph(btnPause, game.paused);
 }
 
 document.addEventListener('keydown', onKey);
@@ -728,12 +736,10 @@ btnNew.addEventListener('click', () => {
 btnPause.addEventListener('click', togglePause);
 if (btnArrows) btnArrows.addEventListener('click', toggleArrows); // лист 3: ↻ показать/скрыть стрелки
 [dim2, dim3].forEach((el) => el.addEventListener('change', () => {
-  saveSettings(menuSettings());
-  newGame(); // переключатель 2D↔3D сразу запускает игру в выбранном режиме
+  saveSettings(menuSettings()); // лист E (D6): переключатель только сохраняет настройки, игра стартует по «Играть»
 }));
 [modeSolo, modePvp, modeNet].forEach((el) => el.addEventListener('change', () => {
-  saveSettings(menuSettings());
-  newGame(); // переключатель соло↔pvp↔net сразу запускает игру в выбранном режиме
+  saveSettings(menuSettings()); // лист E (D6): переключатель только сохраняет настройки, игра стартует по «Играть»
 }));
 btnNetCreate.addEventListener('click', netStart);
 btnInvite.addEventListener('click', netInvite);
@@ -750,7 +756,16 @@ if (field2El) fitObserver.observe(field2El);
 
 applySettingsToMenu(readSettings());
 if (btnInvite) btnInvite.disabled = true;
-newGame();
+// Лист E (D6): под открытым меню игру не запускают падающей фигурой
+// (redesign.md §2 «Меню»): создать игру и сразу поставить на паузу без
+// сообщения «Пауза». Вход по комнате (?room=/start_param) — как раньше,
+// сразу сетевой режим без меню (currentRoom() непуст → startPaused false).
+if (startPaused({ open: menuEl ? menuEl.classList.contains('open') : true, room: currentRoom() })) {
+  newGame();
+  if (game && !game.over && game.pause) { game.pause(); setPauseGlyph(btnPause, true); }
+} else {
+  newGame();
+}
 bootstrapTelegram();   // ready/expand/disableVerticalSwipes, тема, safe area
 // Лист 7 (решение 1, R11): ⛶ полный экран — видна, только если fullscreenSupported();
 // клик → toggleFullscreen; ошибку fullscreenFailed (UNSUPPORTED) — одной строкой в
