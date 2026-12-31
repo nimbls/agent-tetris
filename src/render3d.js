@@ -36,17 +36,21 @@ const COL = {
 const NEXT_BOARD = { w: 4, d: 4, h: 12 };
 
 // Экранные границы стакана: минимальный ограничивающий прямоугольник проекции
-// всех 8 углов стакана в КАНОНИЧЕСКИХ координатах вида (xv in {0,w'},
-// zv in {0,d'}, y in {0,h}; w',d' — viewSize). Проекция аффинна по (xv, zv),
-// поэтому прямоугольник углов покрывает и рёбра. Кубы/стенки/origin3d
-// строятся от тех же канонических клеток — базис один.
-function boardBounds3d(board, cell, view) {
-  const vs = viewSize(board, view);
+// всех 8 углов стакана (x in {0,w}, z in {0,d}, y in {0,h}) в КАНОНИЧЕСКИХ
+// координатах вида — каждый угол переводится cellToView (поворот + сдвиг,
+// п.3.4) и проецируется project() при виде 0. Углы канона могут выходить за
+// [0,w')×[0,d'] (вид 1: угол (0,0,d) даёт xv = −1), поэтому bbox считается по
+// ФАКТИЧЕСКИМ каноническим углам, а не по границам viewSize — иначе без запаса
+// (п.3.6: glassSize3d = проекция + 2·PAD) край стакана обрезался бы на 4 px.
+// Проекция аффинна по (xv, zv), прямоугольник углов покрывает и рёбра.
+// Кубы/стенки/origin3d строятся от тех же канонических клеток — базис один.
+export function boardBounds3d(board, cell, view) {
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-  for (const xv of [0, vs.w]) {
-    for (const zv of [0, vs.d]) {
+  for (const x of [0, board.w]) {
+    for (const z of [0, board.d]) {
       for (const y of [0, board.h]) {
-        const p = project(xv, y, zv, cell);
+        const cv = cellToView([x, y, z], view, board);
+        const p = project(cv.x, y, cv.z, cell);
         if (p.x < minX) minX = p.x;
         if (p.x > maxX) maxX = p.x;
         if (p.y < minY) minY = p.y;
@@ -57,39 +61,33 @@ function boardBounds3d(board, cell, view) {
   return { minX, maxX, minY, maxY };
 }
 
-// Запас канваса под стрелки поворота вокруг экранных осей (D6): стрелки вынесены
-// за пределы фигуры (ARROW_LEN от центра) и не должны обрезаться краем канваса
-// ни при каком положении фигуры внутри стакана. Максимальный вынос любой
-// стрелки (дуга + наконечник + подпись) от центра фигуры — длина оси
-// drawAxisLine: ARROW_LEN + ARROW_R + HEAD_L + 6. Симметричный запас по всем
-// сторонам, чтобы размер канваса не зависел от положения фигуры (не дёргался).
-export const arrowMargin3d = () => ARROW_LEN + ARROW_R + HEAD_L + 6;
-
+// Лист 2 (п.3.6): полей под стрелки НЕТ — геометрия стрелок от клетки
+// (arrowMetrics в src/arrows.js), а центры прижимаются внутрь канваса
+// clampLayout-ом при отрисовке (pieceArrows с w/h канваса). Запаса по периметру
+// больше нет: glassSize3d = проекция стакана + 2·PAD по ширине и + 2·PAD + 4 по
+// высоте (как до листа 2, без arrowMargin3d).
 // Смещение начала координат, чтобы весь стакан (x in [0,w], z in [0,d],
 // y in [0,h]) попадал в канвас при любом виде: левый верхний угол
-// ограничивающего прямоугольника проекции — в (PAD + arrowMargin3d,
-// PAD + arrowMargin3d). Вид 0: самая дальняя левая точка (0, h, d) —
-// поведение исходное (базис канонический, согласован с кубами/стенками).
+// ограничивающего прямоугольника проекции — в (PAD, PAD). Поля под стрелки
+// нет (п.3.6: glassSize3d без запаса, прижим — clampLayout по центрам).
+// Вид 0: самая дальняя левая точка (0, h, d) — поведение исходное (базис
+// канонический, согласован с кубами/стенками).
 export function origin3d(board, cell = ISO_CELL, view = 0) {
   const b = boardBounds3d(board, cell, view);
-  const m = arrowMargin3d();
-  return {
-    x: PAD + m - b.minX,
-    y: PAD + m - b.minY,
-  };
+  return { x: PAD - b.minX, y: PAD - b.minY };
 }
 
-// Размер канваса под стакан: ограничивающий прямоугольник проекции стакана для
-// данного вида + поля PAD и запас под стрелки (arrowMargin3d) по периметру
-// (+4 по высоте на толщину штрихов). Чистая функция — для вписывания в вьюпорт
-// (src/layout.js) и теста (test/layout.test.js). Сдвиг канона не меняет w/h
-// (разность min/max), поэтому размер не зависит от базиса.
+// Размер канваса под стакан (п.3.6, без запаса): ограничивающий прямоугольник
+// проекции стакана для данного вида + 2·PAD по ширине и + 2·PAD + 4 по высоте
+// (4 — толщина штрихов). Стрелки полей не получают: их геометрия от клетки,
+// а центры у края прижимаются clampLayout-ом. Чистая функция — для вписывания
+// в вьюпорт (src/layout.js) и теста (test/layout.test.js). Сдвиг канона не
+// меняет w/h (разность min/max), поэтому размер не зависит от базиса.
 export function glassSize3d(board, cell = ISO_CELL, view = 0) {
   const b = boardBounds3d(board, cell, view);
-  const m = arrowMargin3d();
   return {
-    w: Math.ceil(b.maxX - b.minX) + (PAD + m) * 2,
-    h: Math.ceil(b.maxY - b.minY) + (PAD + m) * 2 + 4,
+    w: Math.ceil(b.maxX - b.minX) + PAD * 2,
+    h: Math.ceil(b.maxY - b.minY) + PAD * 2 + 4,
   };
 }
 
@@ -272,10 +270,21 @@ export function pieceScreenCenter(board, piece, opts = {}) {
 // Раскладка шести экранных стрелок у текущей фигуры (для отрисовки и hit-теста
 // клика/тапа). Экранная: вид камеры НЕ участвует (стрелки привязаны к экрану;
 // мировую ось и знак для экранной оси берёт main.js из camera.screenAxisToWorld).
+// Раскладка шести экранных стрелок у текущей фигуры (для отрисовки и hit-теста
+// клика/тапа). Лист 2 (п.3.6): геометрия от клетки — layoutArrows(center,
+// { cell: opts.cell }); когда известны размеры канваса (opts.w/opts.h),
+// центры прижимаются внутрь clampLayout-ом (вся стрелка с подписью внутри).
+// Экранная: вид камеры НЕ участвует (стрелки привязаны к экрану; мировую ось
+// и знак для экранной оси берёт main.js из camera.screenAxisToWorld).
 export function pieceArrows(board, piece, opts = {}) {
   const center = pieceScreenCenter(board, piece, opts);
   if (!center) return null;
-  return layoutArrows(center, { r: ARROW_R, off: ARROW_LEN });
+  // Лист 2 (п.3.6): геометрия от клетки (layoutArrows({cell})) и прижим центров
+  // внутрь канваса (layoutArrows({cell, w, h}) → clampLayout), когда известны
+  // размеры канваса. Без клетки — прежние значения по умолчанию (глифы).
+  return layoutArrows(center, opts.cell !== undefined
+    ? { cell: opts.cell, w: opts.w, h: opts.h }
+    : { r: ARROW_R, off: ARROW_LEN });
 }
 
 export function drawBoard3d(ctx, board, piece, opts = {}) {
@@ -289,15 +298,20 @@ export function drawBoard3d(ctx, board, piece, opts = {}) {
   drawWell(ctx, board3, ox, oy, cell, view);
   drawGhost(ctx, board3, piece, ox, oy, cell, view);
   drawCubes(ctx, board3, piece, ox, oy, cell, view);
-  // Стрелки поворота вокруг экранных осей у текущей фигуры (3D, лист 3).
-  if (piece && opts.arrows !== false) {
+  // Стрелки поворота вокруг экранных осей у текущей фигуры (3D, лист 2/3).
+  // Лист 2 (п.3.6): рисуются только когда видны (opts.arrowsVisible !== false —
+  // main.js: toggleArrows/H, на таче скрыты по умолчанию); геометрия от клетки
+  // (pieceArrows → layoutArrows({cell}) + clampLayout по канвасу), подписи —
+  // шрифт из метрик клетки (s.font), вынос подписи r+head+2 (вся подпись
+  // внутри канваса при отступе прижима r+head+высота подписи).
+  if (piece && opts.arrows !== false && opts.arrowsVisible !== false) {
     const center = pieceScreenCenter(board, piece, { cell, view, ox, oy, board: board3 });
-    const layout = opts.arrowLayout || (center ? layoutArrows(center, { r: ARROW_R, off: ARROW_LEN }) : null);
+    const layout = opts.arrowLayout || (center ? layoutArrows(center, { cell }) : null);
     if (layout) {
       const hl = opts.arrows && opts.arrows.highlight;
       for (const axis of ['x', 'y', 'z']) {
         const axisHl = hl && hl.axis === axis;
-        drawAxisLine(ctx, center, axis, { highlight: axisHl });
+        drawAxisLine(ctx, center, axis, { highlight: axisHl, cell });
       }
       const labels = { 'x/1': 'Q', 'x/-1': 'A', 'y/1': 'W', 'y/-1': 'S', 'z/1': 'E', 'z/-1': 'D' };
       for (const s of layout) {
