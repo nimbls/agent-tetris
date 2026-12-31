@@ -2,6 +2,8 @@
 // canvas-контексты и состояние игры. 3D-режим рисуется как 2D-проекция
 // (x, y) — это заглушка вида, полноценный изометрический 3D — будущий шаг.
 
+import { sizeCanvas, cssSize } from './canvas.js';
+
 const CELL = 25;            // px на клетку
 export { CELL };
 const PAD = 4;              // поля вокруг стакана
@@ -49,16 +51,18 @@ export function canvasColors(vars = null) {
 }
 const col = (name) => canvasColors()[name];
 
-// Размер канваса под стакан board.w × board.h клеток.
+// Размер канваса под стакан board.w × board.h клеток — через sizeCanvas
+// (лист 5, п.3.3): все fitBoardCanvas* и прямые записи canvas.width = …
+// проходят через sizeCanvas; буфер = CSS×dpr, стиль CSS px, setTransform(dpr…).
 export function fitBoardCanvas(canvas, board, cell = CELL) {
   const g = glassSize2d(board, cell);
-  canvas.width = g.w;
-  canvas.height = g.h;
+  sizeCanvas(canvas, g.w, g.h);
 }
 
 export function drawBoard(ctx, board, piece, cell = CELL) {
+  const c = cssSize(ctx); // лист 5: заливка фона по CSS-размеру, не по ctx.canvas.width
   ctx.fillStyle = col('bg');
-  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.fillRect(0, 0, c.w, c.h);
   const w = board.w, h = board.h;
   // сетка: пустые клетки (рисуются первыми, чтобы не затирать занятые)
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -110,12 +114,13 @@ export function drawCells(ctx, cells, cellPx = CELL, color = col('block')) {
 }
 
 export function drawNext(ctx, next, cell = CELL) {
+  const c = cssSize(ctx); // лист 5: фон и центрирование по CSS-размеру, не по ctx.canvas.width
   ctx.fillStyle = col('bg');
-  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.fillRect(0, 0, c.w, c.h);
   if (!next) return;
   const size = next.length;
-  const offX = Math.floor((ctx.canvas.width - size * cell) / 2);
-  const offY = Math.floor((ctx.canvas.height - size * cell) / 2);
+  const offX = Math.floor((c.w - size * cell) / 2);
+  const offY = Math.floor((c.h - size * cell) / 2);
   for (const c of next) {
     const px = offX + c[0] * cell + 1;
     const py = offY + c[1] * cell + 1;

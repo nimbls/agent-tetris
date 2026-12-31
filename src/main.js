@@ -6,6 +6,7 @@
 import { Game } from './game.js';
 import { Versus } from './versus.js';
 import { drawBoard, drawNext, drawHud, showMsg, CELL, drawCells, applyCanvasTheme } from './render2d.js';
+import { sizeCanvas, toCanvasPoint, cssSize, cellStepPx } from './canvas.js'; // лист 5 (п.3.3, R6): HiDPI-размер и попадания в CSS-пикселях
 import { drawBoard3d, drawNext3d, pieceArrows } from './render3d.js';
 import { ISO_CELL } from './iso.js';
 import { isHandledKey, isKeyupReset } from './keys.js';
@@ -170,6 +171,7 @@ function setupBackButton() {
 // чтобы фигура размера 6 помещалась (п.3.2).
 function applyFit() {
   if (!game) return;
+  const dpr = Math.min(globalThis.devicePixelRatio || 1, 2); // лист 5 (п.3.3, R6): буфер = CSS×dpr, dpr ≤ 2
   const b = game.board || (game.players && game.players[0] && game.players[0].board);
   if (!b) return;
   const dim = game.dim === 3 ? 3 : 2;
@@ -187,10 +189,7 @@ function applyFit() {
   fitCell2 = f2.cell;
   const set = (el, f) => {
     if (!el) return;
-    el.width = f.canvasW;   // буфер 1:1 с CSS-размером (HiDPI — лист 5)
-    el.height = f.canvasH;
-    el.style.width = f.canvasW + 'px';
-    el.style.height = f.canvasH + 'px';
+    sizeCanvas(el, f.canvasW, f.canvasH, dpr); // лист 5: единственный источник размера канваса (буфер CSS×dpr, стиль CSS px, setTransform(dpr…))
   };
   set(boardEl, f1);
   set(board2El, f2);
@@ -210,33 +209,22 @@ function applyFit() {
   nextCell2 = n2.cell;
   const setNext = (el, n, side) => {
     if (!el) return;
-    el.width = side; el.height = side;
-    el.style.width = side + 'px';
-    el.style.height = side + 'px';
+    sizeCanvas(el, side, side, dpr); // лист 5: окно «следующая» — квадратный канвас через sizeCanvas (буфер CSS×dpr)
   };
   setNext(nextEl, n1, s1);
   setNext(next2El, n2, s2);
 }
 
-// Ширина клетки в экранных пикселях для жестов. Канвас сжимается явным CSS
-// размером (applyFit), поэтому шаг «клетка» — вписанная клетка fitCell
-// (1:1 атрибуты и CSS), а не CELL исходного рендера.
-// CSS (max-width:100%; height:auto) на узких экранах, поэтому шаг «клетка
-// ширины клетки» берём из фактической ширины канваса: на одну клетку
-// приходится CELL px в координатах канваса (render2d), а отображаемая
-// ширина канваса — getBoundingClientRect().width. Прямое rect.width/cols
-// завышало бы шаг на padding канваса (2*PAD) — при свайпе на 3 клетки
-// (75 px) floor(75/26)=2 команды вместо 3.
+// Лист 5 (п.3.3, R6): шаг «клетка» для жестов — вписанная клетка applyFit
+// (CSS-пиксели), а не CELL исходного рендера. НЕ зависит от dpr: буфер =
+// CSS×dpr, и старое w·fitCell/cw при dpr=2 давало бы fitCell/2 — жесты
+// промахивались бы (toCanvasPoint и попадания — тоже без деления на
+// canvas.width/rect.width). Прямое rect.width/cols тоже не годится: оно
+// завышает шаг на padding канваса (2*PAD) — при свайпе на 3 клетки (75 px)
+// floor(75/26.8)=2 команды вместо 3. Источник — cellStepPx (src/canvas.js);
+// фолбэк до первого applyFit — CELL (прежний дефолт).
 function boardCellPx() {
-  const cols = (game && game.board && game.board.w) ? game.board.w
-    : (game && game.players && game.players[0] && game.players[0].board && game.players[0].board.w) ? game.players[0].board.w
-    : 10;
-  if (boardEl && typeof boardEl.getBoundingClientRect === 'function') {
-    const w = boardEl.getBoundingClientRect().width;
-    const cw = boardEl.width || 0;
-    if (w > 0 && cw > 0) return w * (fitCell || CELL) / cw;
-  }
-  return fitCell || CELL;
+  return cellStepPx({ fitCell });
 }
 
 // Тач-жесты на стакане: последовательность pointerdown/pointermove/pointerup
@@ -270,9 +258,11 @@ function wireTouch() {
     if (mode === 'pvp' && typeof game.game === 'function') g = game.game(el === board2El ? 2 : 1);
     if (!g || g.dim !== 3 || g.over || g.paused) return;
     const r = el.getBoundingClientRect();
-    if (!r.width || !el.width) return;
-    const sx = el.width / r.width, sy = el.height / r.height;
-    const pt = { x: (ev.clientX - r.left) * sx, y: (ev.clientY - r.top) * sy };
+    if (!r.width) return;
+    // Лист 5 (п.3.3, R6): попадание в CSS-пикселях — toCanvasPoint, БЕЗ
+    // деления на canvas.width / rect.width (sx/sy при dpr=2 умножали бы
+    // координаты попадания на 2 и стрелки не нажимались бы на HiDPI).
+    const pt = toCanvasPoint(ev, el);
     const hit = hitTestArrows(pt, layout);
     if (!hit) return;
     camTurn(g, hit.axis, hit.dir);
@@ -502,8 +492,8 @@ function render() {
   if (mode === 'pvp') {
     const g1 = game.game(1), g2 = game.game(2);
     if (g1.dim === 3) {
-      const layout1 = arrowsVisible ? pieceArrows(g1.board, g1.piece, { view, cell: fitCell || ISO_CELL, w: boardEl.width, h: boardEl.height }) : null;
-      const layout2 = arrowsVisible ? pieceArrows(g2.board, g2.piece, { view, cell: fitCell2 || ISO_CELL, w: board2El.width, h: board2El.height }) : null;
+      const layout1 = arrowsVisible ? pieceArrows(g1.board, g1.piece, { view, cell: fitCell || ISO_CELL, w: cssSize(boardEl).w, h: cssSize(boardEl).h }) : null;
+      const layout2 = arrowsVisible ? pieceArrows(g2.board, g2.piece, { view, cell: fitCell2 || ISO_CELL, w: cssSize(board2El).w, h: cssSize(board2El).h }) : null;
       arrowLayout = layout1;
       arrowLayout2 = layout2;
       drawBoard3d(ctx, g1.board, g1.piece, { view, cell: fitCell || ISO_CELL, arrowLayout: layout1, arrowsVisible, arrows: { highlight: pressedArrow } });
@@ -528,7 +518,7 @@ function render() {
     const g = game;
     if (g) {
       if (g.dim === 3) {
-        const layoutNet = arrowsVisible ? pieceArrows(g.board, g.piece, { view, cell: fitCell || ISO_CELL, w: boardEl.width, h: boardEl.height }) : null;
+        const layoutNet = arrowsVisible ? pieceArrows(g.board, g.piece, { view, cell: fitCell || ISO_CELL, w: cssSize(boardEl).w, h: cssSize(boardEl).h }) : null;
         arrowLayout = layoutNet;
         drawBoard3d(ctx, g.board, g.piece, { view, cell: fitCell || ISO_CELL, arrowLayout: layoutNet, arrowsVisible, arrows: { highlight: pressedArrow } });
         drawNext3d(nctx, g.next, { view, cell: nextCell || ISO_CELL });
@@ -542,7 +532,8 @@ function render() {
       // стакан соперника вписан в #field2 тем же fitGlass (applyFit: fitCell2 по
       // clientWidth/clientHeight #field2); масштаб 0.55 и drawCells(…, CELL, …)
       // заменены на рисование вписанной клеткой (лист 4, п.3.1/R3).
-      ctx2.clearRect(0, 0, board2El.width, board2El.height);
+      const c2 = cssSize(board2El); // лист 5: очистка в CSS-пикселях, не по буферу (board2El.width при dpr=2 — 2×CSS)
+      ctx2.clearRect(0, 0, c2.w, c2.h);
       if (opponent && opponent.grid && opponent.grid.length) {
         drawCells(ctx2, opponent.grid, fitCell2 || CELL, '#c96');
       }
@@ -556,7 +547,7 @@ function render() {
   } else {
     const g = game;
     if (g.dim === 3) {
-      const layoutSolo = arrowsVisible ? pieceArrows(g.board, g.piece, { view, cell: fitCell || ISO_CELL, w: boardEl.width, h: boardEl.height }) : null;
+      const layoutSolo = arrowsVisible ? pieceArrows(g.board, g.piece, { view, cell: fitCell || ISO_CELL, w: cssSize(boardEl).w, h: cssSize(boardEl).h }) : null;
       arrowLayout = layoutSolo;
       drawBoard3d(ctx, g.board, g.piece, { view, cell: fitCell || ISO_CELL, arrowLayout: layoutSolo, arrowsVisible, arrows: { highlight: pressedArrow } });
       drawNext3d(nctx, g.next, { view, cell: nextCell || ISO_CELL });

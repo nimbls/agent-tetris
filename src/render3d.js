@@ -15,6 +15,7 @@ import { project, projectView, compareDepth, faceColor, ISO_CELL, ISO_COS, ISO_S
 import { cellToView, viewSize, viewPoint, viewShift } from './camera.js';
 import { hardDropDistance } from './board.js';
 import { canvasColors, applyCanvasTheme } from './render2d.js';
+import { sizeCanvas, cssSize } from './canvas.js';
 import {
   layoutArrows, drawArrow, drawAxisLine, drawKeyLabel, ARROW_R, ARROW_LEN, HEAD_L,
 } from './arrows.js';
@@ -93,8 +94,7 @@ export function glassSize3d(board, cell = ISO_CELL, view = 0) {
 
 export function fitBoardCanvas3d(canvas, board, cell = ISO_CELL, view = 0) {
   const g = glassSize3d(board, cell, view);
-  canvas.width = g.w;
-  canvas.height = g.h;
+  sizeCanvas(canvas, g.w, g.h); // лист 5: все fitBoardCanvas* через sizeCanvas (буфер CSS×dpr, стиль CSS px, setTransform(dpr…))
 }
 
 // Углы куба (x,y,z — абсолютные координаты клетки, cell — размер клетки,
@@ -293,8 +293,9 @@ export function drawBoard3d(ctx, board, piece, opts = {}) {
   const board3 = opts.board || board;
   const ox = opts.ox !== undefined ? opts.ox : origin3d(board, cell, view).x;
   const oy = opts.oy !== undefined ? opts.oy : origin3d(board, cell, view).y;
+  const c = cssSize(ctx); // лист 5: заливка фона по CSS-размеру, не по ctx.canvas.width (рисование в CSS-пикселях, transform dpr делает сам)
   ctx.fillStyle = canvasColors().bg; // D5: фон 3D-канваса из темы, как 2D (applyCanvasTheme)
-  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.fillRect(0, 0, c.w, c.h);
   drawWell(ctx, board3, ox, oy, cell, view);
   drawGhost(ctx, board3, piece, ox, oy, cell, view);
   drawCubes(ctx, board3, piece, ox, oy, cell, view);
@@ -327,8 +328,9 @@ export function drawNext3d(ctx, next, opts = {}) {
   const cell = opts.cell || 14;
   const view = opts.view || 0;
   const board3 = opts.board || NEXT_BOARD;
+  const c = cssSize(ctx); // лист 5: фон и центрирование по CSS-размеру, не по ctx.canvas.width
   ctx.fillStyle = canvasColors().bg; // D5: фон окна «следующая» из темы, как 2D
-  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.fillRect(0, 0, c.w, c.h);
   if (!next || !next.length) return;
   // границы проекции фигуры в канонических координатах вида — центрируем в канвасе
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -340,8 +342,8 @@ export function drawNext3d(ctx, next, opts = {}) {
       maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y);
     }
   }
-  const ox = Math.floor((ctx.canvas.width - (maxX - minX)) / 2 - minX);
-  const oy = Math.floor((ctx.canvas.height - (maxY - minY)) / 2 - minY);
+  const ox = Math.floor((c.w - (maxX - minX)) / 2 - minX);
+  const oy = Math.floor((c.h - (maxY - minY)) / 2 - minY);
   for (const c of next) drawCube(ctx, c[0], c[1], c[2], cell, COL.next, ox, oy, { fill: true, stroke: 'rgba(0,0,0,.3)' }, view, board3);
 }
 
