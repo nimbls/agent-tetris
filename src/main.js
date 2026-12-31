@@ -756,14 +756,14 @@ bootstrapTelegram();   // ready/expand/disableVerticalSwipes, тема, safe are
 // клик → toggleFullscreen; ошибку fullscreenFailed (UNSUPPORTED) — одной строкой в
 // netStatus (netSetStatus), игру не роняем (toggleFullscreen ловит исключения сам).
 if (btnFullscreen) {
-  btnFullscreen.style.display = fullscreenSupported() ? '' : 'none';
+  btnFullscreen.style.display = fullscreenSupported() ? 'inline-flex' : 'none';
   btnFullscreen.addEventListener('click', () => toggleFullscreen((code) => netSetStatus(fullscreenErrorText(code))));
 }
 // Лист 7 (R12): события окна Telegram → обновить отступы и пересчитать раскладку
 // тем же путём, что ResizeObserver (applyFit + render). viewportChanged — пересчёт
 // только при isStateStable (событие приходит с {isStateStable}).
 onFullscreenChanged(() => {
-  if (btnFullscreen) btnFullscreen.style.display = fullscreenSupported() ? '' : 'none';
+  if (btnFullscreen) btnFullscreen.style.display = fullscreenSupported() ? 'inline-flex' : 'none';
   applySafeArea();
   applyFit(); render();
 });

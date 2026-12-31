@@ -313,9 +313,14 @@ export function bootstrapTelegram() {
 // Кнопка ⛶ видна, только если true. В Telegram — isVersionAtLeast('8.0') и есть
 // WebApp.requestFullscreen; вне Telegram — document.fullscreenEnabled.
 // Без Telegram и без document.fullscreenEnabled — false, без исключений.
+// В Telegram — только если WebApp.initData непустая строка (реальный запуск в
+// Telegram); внедрённый window.Telegram.WebApp с пустым initData (обычный
+// браузер, версия 6.0) Telegram не считается — работает браузерный Fullscreen API.
+const isTelegramWebApp = (wa) => wa && typeof wa.initData === 'string' && wa.initData.trim() !== '';
+
 export function fullscreenSupported() {
   const wa = (typeof window !== 'undefined' && window.Telegram && window.Telegram.WebApp) || null;
-  if (wa) return isVersionAtLeast('8.0') && typeof wa.requestFullscreen === 'function';
+  if (isTelegramWebApp(wa)) return isVersionAtLeast('8.0') && typeof wa.requestFullscreen === 'function';
   if (typeof document !== 'undefined' && document.fullscreenEnabled === true) return true;
   return false;
 }
@@ -342,7 +347,7 @@ export function toggleFullscreen(onError) {
     }
   };
   try {
-    if (wa) {
+    if (isTelegramWebApp(wa)) {
       if (wa.isFullscreen) { if (typeof wa.exitFullscreen === 'function') call(() => wa.exitFullscreen()); else fail('UNSUPPORTED'); }
       else if (typeof wa.requestFullscreen === 'function') call(() => wa.requestFullscreen());
       else fail('UNSUPPORTED');
@@ -366,6 +371,7 @@ export function fullscreenErrorText(code) {
 // --- События окна Telegram (лист 7, R12) ------------------------------------
 
 const windowEventHandlers = new Map(); // имя события -> Set(handler)
+const documentEventListeners = new Map(); // имя события -> dispatcher на document (вне Telegram)
 
 function windowEventDispatcher(name) {
   return (ev) => {
@@ -375,12 +381,33 @@ function windowEventDispatcher(name) {
   };
 }
 
+// Вне Telegram у полного экрана нет события 'fullscreenChanged' — вместо него
+// браузерное 'fullscreenchange' на document (вход и выход через document API).
+// В Telegram (непустой WebApp.initData) слушаем только wa.onEvent — не дублируем.
+function subscribeDocumentFullscreenChange(name) {
+  if (documentEventListeners.has(name)) return;
+  if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
+  const dispatcher = windowEventDispatcher(name);
+  try { document.addEventListener('fullscreenchange', dispatcher); } catch (e) { /* ignore */ }
+  documentEventListeners.set(name, dispatcher);
+}
+
+function unsubscribeDocumentFullscreenChange(name) {
+  const dispatcher = documentEventListeners.get(name);
+  if (!dispatcher) return;
+  documentEventListeners.delete(name);
+  if (typeof document === 'undefined' || typeof document.removeEventListener !== 'function') return;
+  try { document.removeEventListener('fullscreenchange', dispatcher); } catch (e) { /* ignore */ }
+}
+
 function subscribeWindowEvent(name, handler) {
   if (typeof handler !== 'function') return false;
   if (!windowEventHandlers.has(name)) windowEventHandlers.set(name, new Set());
   windowEventHandlers.get(name).add(handler);
   const wa = (typeof window !== 'undefined' && window.Telegram && window.Telegram.WebApp) || null;
-  if (wa && typeof wa.onEvent === 'function') {
+  if (name === 'fullscreenChanged' && !isTelegramWebApp(wa)) {
+    subscribeDocumentFullscreenChange(name); // вне Telegram: document 'fullscreenchange'
+  } else if (wa && typeof wa.onEvent === 'function') {
     try { wa.onEvent(name, windowEventDispatcher(name)); } catch (e) { /* ignore */ }
   }
   return true;
@@ -389,6 +416,7 @@ function subscribeWindowEvent(name, handler) {
 function unsubscribeWindowEvent(name, handler) {
   const set = windowEventHandlers.get(name);
   if (set) set.delete(handler);
+  if (name === 'fullscreenChanged') unsubscribeDocumentFullscreenChange(name);
   return true;
 }
 
