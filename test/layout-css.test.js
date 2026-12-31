@@ -58,3 +58,38 @@ test('D8 (часть): #bar имеет box-sizing: border-box', () => {
   assert.ok(rule('#bar', 'box-sizing'), 'index.html: #bar без box-sizing');
   assert.ok(/box-sizing\s*:\s*border-box\b/.test(html), 'index.html: #bar box-sizing не border-box');
 });
+
+
+// Лист A (D11, D4а, D4б, D4в, D10 часть): index.html — только CSS в <style>.
+test('D11: #field1/#field2 имеют grid-area: field (полоса: поле в 1fr, не auto)', () => {
+  assert.ok(/#field1,\s*#field2\s*\{\s*grid-area\s*:\s*field\s*;/.test(html), 'index.html: #field1/#field2 без grid-area: field');
+  assert.ok(/#hud,\s*#hud2\s*\{\s*grid-area\s*:\s*hud\s*;/.test(html), 'index.html: #hud/#hud2 без grid-area: hud');
+});
+
+test('D11: #hud/#hud2 имеют grid-area: hud (HUD в auto, не растягивается в 1fr)', () => {
+  assert.ok(/#hud,\s*#hud2\s*\{\s*grid-area\s*:\s*hud\s*;/.test(html), 'index.html: #hud/#hud2 grid-area не hud');
+});
+
+test('D4(а): вложенный .wrap внутри #hud/#hud2 без отступа и рамки (полоса не выше 52px)', () => {
+  assert.ok(/#hud\s*>\s*\.wrap,\s*#hud2\s*>\s*\.wrap\s*\{\s*padding\s*:\s*0\s*;\s*border\s*:\s*0\s*;/.test(html), 'index.html: #hud > .wrap без padding:0/border:0');
+  assert.ok(/#hud\s*>\s*\.wrap,\s*#hud2\s*>\s*\.wrap\s*\{[^}]*background\s*:\s*none\s*;[^}]*display\s*:\s*block/.test(html), 'index.html: #hud > .wrap без background:none/display:block');
+});
+
+test('D4(б): в ПвП подпись «Следующая фигура:», #hint2 и .keys скрыты, HUD nowrap 11px, канвас 44px', () => {
+  const pvp = html.match(/\[data-mode="pvp"\]\s*#hud\s*\.hint,\s*\[data-mode="pvp"\]\s*#hud2\s*\.hint[\s\S]*?display\s*:\s*none\s*;[\s\S]*?\}/);
+  assert.ok(/\[data-mode="pvp"\]\s*#hud\s*\.hint,\s*\[data-mode="pvp"\]\s*#hud2\s*\.hint,\s*\[data-mode="pvp"\]\s*#hint2,\s*\[data-mode="pvp"\]\s*\.keys\s*\{\s*display\s*:\s*none\s*;/.test(html), 'index.html: в ПвП .hint/#hint2/.keys не скрыты (HUD 192px)');
+  assert.ok(/\[data-mode="pvp"\]\s*\.keys\s*\{\s*display\s*:\s*none\s*;/.test(html), 'index.html: [data-mode="pvp"] .keys без display: none');
+  assert.ok(/\[data-mode="pvp"\]\s*#hud,\s*\[data-mode="pvp"\]\s*#hud2\s*\{\s*display\s*:\s*flex\s*;\s*flex-wrap\s*:\s*nowrap\s*;\s*gap\s*:\s*2px\s+14px\s*;\s*align-items\s*:\s*center\s*;\s*font-size\s*:\s*11px\s*;/.test(html), 'index.html: ПвП HUD не flex nowrap 11px');
+  assert.ok(/\[data-mode="pvp"\]\s*#hud\s+canvas,\s*\[data-mode="pvp"\]\s*#hud2\s+canvas\s*\{\s*max-height\s*:\s*44px\s*;\s*width\s*:\s*auto\s*;/.test(html), 'index.html: ПвП канвас «следующая» не ограничен 44px');
+});
+
+test('D4(в): стаканы ПвП равной ширины — селектор #app[data-mode="pvp"] с grid-template-columns: 1fr 1fr', () => {
+  assert.ok(/#app\[data-mode="pvp"\]\s*\{\s*grid-template-columns\s*:\s*1fr\s+1fr\s*;/.test(html), 'index.html: #app[data-mode="pvp"] без grid-template-columns: 1fr 1fr (слабее #app 1fr auto)');
+  assert.ok(!(/\n\s*\[data-mode="pvp"\]\s*\{\s*grid-template-columns\s*:\s*1fr\s+1fr\s*;/.test(html)), 'index.html: остался слабый селектор [data-mode="pvp"] для колонок');
+});
+
+test('D10 (часть CSS): #menu z-index больше 10 (меню поверх #msg с «Пауза»)', () => {
+  const m = html.match(/#menu\s*\{\s*z-index\s*:\s*(\d+)\s*;\s*\}/);
+  assert.ok(m, 'index.html: отдельное правило #menu { z-index } не найдено');
+  assert.ok(Number(m[1]) > 10, `index.html: z-index #menu = ${m[1]}, нужно > 10`);
+});

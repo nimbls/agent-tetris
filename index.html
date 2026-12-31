@@ -24,6 +24,7 @@
   /* Лист 3: оверлеи — меню #menu (настройки + «Играть»), справка #help (в ней #hint1),
      сообщение #msg. Открыты классом .open (меню — и при первом запуске). */
   #menu, #help, #msg { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: var(--t-bg, rgba(8,12,18,.75)); z-index: 10; }
+  #menu { z-index: 11; }
   #menu.open, #help.open, #help:target, #msg.show { display: flex; }
   #menu > div, #help > div { background: var(--t-bg-secondary, #1c2634); border: 1px solid var(--t-hint, #3a4a5e); border-radius: 10px; padding: 18px 26px; max-width: 560px; width: calc(100% - 32px); max-height: 90dvh; overflow: auto; }
   #help > div { width: calc(100% - 64px); }
@@ -41,6 +42,8 @@
   .field canvas { max-width: none; height: auto; }
   #wrap1 { grid-area: w1; } #wrap2 { grid-area: w2; display: none; }
   #hud, #hud2 { font-size: 13px; line-height: 1.45; min-width: 120px; }
+  #field1, #field2 { grid-area: field; } #hud, #hud2 { grid-area: hud; }
+  #hud > .wrap, #hud2 > .wrap { padding: 0; border: 0; background: none; display: block; }
   #hud .big, #hud2 .big { font-size: 20px; font-weight: 700; }
   #hud2.p2 { border-left: 2px solid var(--t-hint, #3a4a5e); padding-left: 12px; }
   .keys { margin-top: 8px; }
@@ -48,7 +51,10 @@
   .keys[open] summary { color: var(--t-text, #c9d2e0); }
   /* Полоса: оба стакана в pvp, #wrap2 в net, все в узком окне (п.2). */
   #app[data-mode="solo"] { grid-template: "bar bar" auto "w1 w1" 1fr "btns btns" auto / 1fr; }
-  [data-mode="pvp"] { grid-template-columns: 1fr 1fr; }
+  #app[data-mode="pvp"] { grid-template-columns: 1fr 1fr; }
+  [data-mode="pvp"] #hud .hint, [data-mode="pvp"] #hud2 .hint, [data-mode="pvp"] #hint2, [data-mode="pvp"] .keys { display: none; }
+  [data-mode="pvp"] #hud, [data-mode="pvp"] #hud2 { display: flex; flex-wrap: nowrap; gap: 2px 14px; align-items: center; font-size: 11px; }
+  [data-mode="pvp"] #hud canvas, [data-mode="pvp"] #hud2 canvas { max-height: 44px; width: auto; }
   [data-mode="pvp"] #wrap2 { display: grid; }
   [data-mode="pvp"] .wrap, [data-mode="net"] #wrap2 { grid-template: "hud" auto "field" 1fr / 1fr; }
   [data-mode="net"] { grid-template-columns: 1fr minmax(180px, 240px); }
