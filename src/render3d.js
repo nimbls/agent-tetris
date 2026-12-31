@@ -51,21 +51,22 @@ export function layerColor(y, h) {
 const NEXT_BOARD = { w: 4, d: 4, h: 12 };
 
 // Экранные границы стакана: минимальный ограничивающий прямоугольник проекции
-// всех 8 углов стакана (x in {0,w}, z in {0,d}, y in {0,h}) в КАНОНИЧЕСКИХ
-// координатах вида — каждый угол переводится cellToView (поворот + сдвиг,
-// п.3.4) и проецируется project() при виде 0. Углы канона могут выходить за
-// [0,w')×[0,d'] (вид 1: угол (0,0,d) даёт xv = −1), поэтому bbox считается по
-// ФАКТИЧЕСКИМ каноническим углам, а не по границам viewSize — иначе без запаса
-// (п.3.6: glassSize3d = проекция + 2·PAD) край стакана обрезался бы на 4 px.
-// Проекция аффинна по (xv, zv), прямоугольник углов покрывает и рёбра.
-// Кубы/стенки/origin3d строятся от тех же канонических клеток — базис один.
+// всех 8 углов стакана в КООРДИНАТАХ ВИДА — xv in {0, vs.w}, zv in {0, vs.d}
+// (vs = viewSize(board, view): границы коробки, по которым рисуются стенки
+// drawWell и кубы corners, п.3.4), y in {0, h}. Углы проецируются напрямую
+// project(xv, y, zv, cell) при виде 0 — БЕЗ cellToView: тот рассчитан на
+// клетки [0,w)×[0,d) и сдвигает углы коробки на viewShift (на 1 меньше), из-за
+// чего в видах 1–3 bbox съезжал на клетку и край стакана выходил за канвас
+// (вид 1: x до 408 и y до 743 при канвасе 380×734; вид 3: x от −28). Проекция
+// аффинна по (xv, zv), прямоугольник 8 углов покрывает и все рёбра коробки.
+// Базис один с рисованием: стенки/кубы строятся от тех же координат вида.
 export function boardBounds3d(board, cell, view) {
+  const vs = viewSize(board, view);
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-  for (const x of [0, board.w]) {
-    for (const z of [0, board.d]) {
+  for (const xv of [0, vs.w]) {
+    for (const zv of [0, vs.d]) {
       for (const y of [0, board.h]) {
-        const cv = cellToView([x, y, z], view, board);
-        const p = project(cv.x, y, cv.z, cell);
+        const p = project(xv, y, zv, cell);
         if (p.x < minX) minX = p.x;
         if (p.x > maxX) maxX = p.x;
         if (p.y < minY) minY = p.y;
