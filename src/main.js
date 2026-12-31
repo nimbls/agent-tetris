@@ -212,13 +212,13 @@ function applyFit() {
     if (areas) return areas.includes('"field hud"'); // .wrap в две колонки: ПК, соло
     return hudEl.clientHeight > hudEl.clientWidth; // фолбэк без computed: колонка выше, чем шире
   };
-  const nextSide = (hudEl, wrapEl) => {
+  const hudNextSide = (hudEl, wrapEl) => {
     if (!hudEl) return 120;
     const cw = hudEl.clientWidth || 120;
     return nextSide(cw, hudPanel(hudEl, wrapEl)); // панель: ширина − 16; полоса: 44–48
   };
-  const s1 = nextSide(hud2 && hud2.style.display !== 'none' ? hud2 : document.getElementById('hud'), hud2 && hud2.style.display !== 'none' ? wrap2 : document.getElementById('wrap1'));
-  const s2 = nextSide(hud2, wrap2);
+  const s1 = hudNextSide(hud2 && hud2.style.display !== 'none' ? hud2 : document.getElementById('hud'), hud2 && hud2.style.display !== 'none' ? wrap2 : document.getElementById('wrap1'));
+  const s2 = hudNextSide(hud2, wrap2);
   const n1 = fitNext(s1, 6, dim);
   const n2 = fitNext(s2, 6, dim);
   nextCell = n1.cell;

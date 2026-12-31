@@ -41,6 +41,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { glassSize2d } from '../src/render2d.js';
 import { glassSize3d } from '../src/render3d.js';
+import { readFileSync } from 'node:fs';
 import { fitGlass, fitNext, nextSide, fieldSizePx, MIN_CELL, MAX_CELL } from '../src/layout.js';
 
 // Таблица порогов п.2 (docs/redesign.md:47-55): окно → тач → 2D ≥ / 3D ≥.
@@ -190,4 +191,17 @@ test('лист C (D3): fitGlass при поле 360×0 не падает и че
   const f3 = fitGlass({ dim: 3, availW: 360, availH: 0, cols: 6, rows: 12, d: 4, view: 1 });
   assert.equal(f3.cell, MIN_CELL, '3D 360×0: клетка = MIN_CELL, без падения');
   assert.ok(Number.isFinite(f3.canvasW) && Number.isFinite(f3.canvasH), '3D 360×0: размеры канваса числа');
+});
+
+test('лист C (D2): в src/main.js импортированная nextSide не затеняется локальной функцией', () => {
+  // Проверяющий поймал RangeError: applyFit с существующим HUD уходил в
+  // бесконечную рекурсию — локальная `const nextSide = (hudEl, wrapEl) => {...}`
+  // внутри applyFit затеняла импортированную nextSide из layout.js и вызывала
+  // саму себя. Текстовая проверка: в main.js нет локального объявления с
+  // именем импортированной функции; обёртка переименована (hudNextSide).
+  const src = readFileSync('src/main.js', 'utf8');
+  assert.ok(!/const nextSide =/.test(src), 'в main.js не должно быть `const nextSide =` (затенение импорта → рекурсия в applyFit)');
+  assert.ok(/const hudNextSide = \(hudEl, wrapEl\) => \{/.test(src), 'обёртка applyFit переименована в hudNextSide');
+  assert.ok(/return nextSide\(cw, hudPanel\(hudEl, wrapEl\)\);/.test(src), 'hudNextSide вызывает импортированную nextSide, а не себя');
+  assert.ok(/hudNextSide\(hud2/.test(src), 'вызовы в applyFit обновлены на hudNextSide');
 });
