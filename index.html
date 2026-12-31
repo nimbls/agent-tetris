@@ -10,11 +10,12 @@
   body { font-family: system-ui, sans-serif; background: var(--t-bg, #10141c); color: var(--t-text, #d7dce6); }
   /* Лист 3: страница — CSS grid на весь вьюпорт (п.2 «Целевая раскладка»).
      Строки: #bar auto, #wrap1/#wrap2 1fr, #touchBtns auto; колонки по режиму. */
-  #app { display: grid; height: 100dvh; grid-template: "bar bar" auto "w1 w2" 1fr "btns btns" auto / 1fr auto; }
+  #app { display: grid; height: 100dvh; box-sizing: border-box; grid-template: "bar bar" auto "w1 w2" 1fr "btns btns" auto / 1fr auto; padding-top: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)); padding-right: var(--tg-safe-area-inset-right, 0px); padding-bottom: var(--tg-safe-area-inset-bottom, 0px); padding-left: var(--tg-safe-area-inset-left, 0px); }
   #bar { display: flex; align-items: center; gap: 6px; padding: 0 10px; flex: none; height: 44px; border-bottom: 1px solid var(--t-hint, #263040); }
   #bar h1 { font-size: 14px; margin: 0 8px 0 0; white-space: nowrap; }
   #bar .spacer { flex: 1 1 auto; }
   #bar button, #bar a { font: inherit; background: var(--t-button, #1c2532); color: var(--t-button-text, #d7dce6); border: 1px solid var(--t-hint, #3a4a5e); border-radius: 6px; padding: 4px 8px; min-height: 34px; min-width: 34px; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+  #bar #btnFullscreen { display: none; } /* лист 7: ⛶ видна, только если fullscreenSupported() (main.js) */
   #bar button:hover { background: var(--t-hint, #263345); }
   #bar #netStatus { font-size: 11px; color: var(--t-hint, #8fa0b4); margin: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   @media (max-width: 599px), (max-aspect-ratio: 3/4) { #bar h1 { display: none; } }

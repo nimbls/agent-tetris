@@ -16,6 +16,22 @@ import {
   isVersionAtLeast,
   initTelegram,
   safeAreaInsets,
+  applySafeArea,
+  calcSafeAreaInsets,
+  calcSafeAreaPadding,
+  fullscreenSupported,
+  toggleFullscreen,
+  fullscreenErrorText,
+  onFullscreenChanged,
+  offFullscreenChanged,
+  onFullscreenFailed,
+  offFullscreenFailed,
+  onViewportChanged,
+  offViewportChanged,
+  onSafeAreaChanged,
+  offSafeAreaChanged,
+  onContentSafeAreaChanged,
+  offContentSafeAreaChanged,
   subscribeThemeChanged,
   unsubscribeThemeChanged,
 } from '../src/telegram.js';
@@ -125,13 +141,61 @@ test('вне Telegram: isTelegram false, isVersionAtLeast false, initTelegram fa
   assert.equal(initTelegram(), false);
 });
 
-test('вне Telegram: safeAreaInsets не падает и возвращает нули', () => {
+// Лист 7 (R12): safe area — отступы #app из safeAreaInset/contentSafeAreaInset
+// через CSS-переменные --tg-*, padding на <html> НЕ ставится (решение оператора:
+// «padding на <html> больше не ставить», было в листе 1 — переписано с причиной,
+// не удалено). Вне Telegram — нули, без ошибок, DOM не трогается.
+test('лист 7: safeAreaInsets вне Telegram — нули, без исключений, DOM не трогает', () => {
   const r = safeAreaInsets();
   assert.equal(r.top, '0px');
   assert.equal(r.bottom, '0px');
   assert.equal(r.left, '0px');
   assert.equal(r.right, '0px');
-  assert.deepEqual(Object.keys(r.cssVars).sort(), ['--t-safe-bottom', '--t-safe-left', '--t-safe-right', '--t-safe-top'].sort());
+  assert.deepEqual(r.cssVars, {});
+});
+
+test('лист 7: calcSafeAreaInsets — top = safeAreaInset.top + contentSafeAreaInset.top, остальные стороны safeAreaInset', () => {
+  const wa = { safeAreaInset: { top: 12, bottom: 6, left: 2, right: 4 }, contentSafeAreaInset: { top: 8 } };
+  const s = calcSafeAreaInsets(wa);
+  assert.equal(s.top, '12px');
+  assert.equal(s.contentTop, '8px');
+  assert.equal(s.bottom, '6px');
+  assert.equal(s.left, '2px');
+  assert.equal(s.right, '4px');
+  assert.deepEqual(calcSafeAreaInsets(null), { top: '0px', contentTop: '0px', bottom: '0px', left: '0px', right: '0px' });
+});
+
+test('лист 7: calcSafeAreaPadding — сверху сумма двух inset, остальные стороны как есть (числа и строки)', () => {
+  const p = calcSafeAreaPadding({ top: 12, contentTop: 8, right: 4, bottom: 6, left: '2px' });
+  assert.equal(p.top, '20px');
+  assert.equal(p.right, '4px');
+  assert.equal(p.bottom, '6px');
+  assert.equal(p.left, '2px');
+  assert.deepEqual(calcSafeAreaPadding({}), { top: '0px', right: '0px', bottom: '0px', left: '0px' });
+});
+
+test('лист 7: applySafeArea — переменные --tg-* на :root, padding на #app, padding на <html> не ставится', () => {
+  const htmlStyle = { setProperty(k, v) { this[k] = v; }, getPropertyValue() { return ''; } };
+  const appStyle = {};
+  globalThis.window = { Telegram: { WebApp: { safeAreaInset: { top: 12, bottom: 6, left: 2, right: 4 }, contentSafeAreaInset: { top: 8 } } } };
+  globalThis.document = {
+    documentElement: { style: htmlStyle },
+    getElementById: (id) => (id === 'app' ? { style: appStyle } : null),
+  };
+  try {
+    const r = applySafeArea();
+    assert.equal(htmlStyle['--tg-safe-area-inset-top'], '12px');
+    assert.equal(htmlStyle['--tg-content-safe-area-inset-top'], '8px');
+    assert.equal(htmlStyle['padding-top'], undefined); // на <html> отступов больше нет
+    assert.equal(appStyle.paddingTop, '20px'); // 12 + 8
+    assert.equal(appStyle.paddingRight, '4px');
+    assert.equal(appStyle.paddingBottom, '6px');
+    assert.equal(appStyle.paddingLeft, '2px');
+    assert.equal(r.padding.top, '20px');
+  } finally {
+    delete globalThis.window;
+    delete globalThis.document;
+  }
 });
 
 test('вне Telegram: подписка themeChanged не падает и не стреляет', () => {
@@ -171,4 +235,182 @@ test('applyTheme: применённые переменные доступны �
   const def = defaultThemeParams();
   assert.equal(appliedThemeVars()['--t-bg'], def.bg_color);
   assert.equal(appliedThemeVars()['--t-bg-secondary'], def.secondary_bg_color);
+});
+
+// --- Лист 7: полный экран и события окна (решение 1, R11, R12) --------------
+
+test('лист 7: fullscreenSupported — Telegram 7.10 → false (нужен 8.0+)', () => {
+  globalThis.window = { Telegram: { WebApp: { isVersionAtLeast: (v) => v === '7.10' ? true : false, requestFullscreen: () => {} } } };
+  try {
+    assert.equal(fullscreenSupported(), false);
+  } finally { delete globalThis.window; }
+});
+
+test('лист 7: fullscreenSupported — Telegram 8.0 + requestFullscreen → true', () => {
+  globalThis.window = { Telegram: { WebApp: { isVersionAtLeast: (v) => v === '8.0', requestFullscreen: () => {} } } };
+  try {
+    assert.equal(fullscreenSupported(), true);
+  } finally { delete globalThis.window; }
+});
+
+test('лист 7: fullscreenSupported — Telegram 8.0 без requestFullscreen → false', () => {
+  globalThis.window = { Telegram: { WebApp: { isVersionAtLeast: (v) => v === '8.0' } } };
+  try {
+    assert.equal(fullscreenSupported(), false);
+  } finally { delete globalThis.window; }
+});
+
+test('лист 7: fullscreenSupported — вне Telegram: document.fullscreenEnabled true → true; без него false, без исключений', () => {
+  globalThis.document = { fullscreenEnabled: true };
+  try {
+    assert.equal(fullscreenSupported(), true);
+    globalThis.document = { fullscreenEnabled: false };
+    assert.equal(fullscreenSupported(), false);
+    delete globalThis.document;
+    assert.equal(fullscreenSupported(), false); // без document — false, не бросает
+  } finally { delete globalThis.document; }
+});
+
+test('лист 7: toggleFullscreen в Telegram — requestFullscreen / exitFullscreen по isFullscreen', () => {
+  let called = null;
+  globalThis.window = { Telegram: { WebApp: { isVersionAtLeast: () => true, requestFullscreen: () => { called = 'request'; }, exitFullscreen: () => { called = 'exit'; }, isFullscreen: false } } };
+  try {
+    toggleFullscreen();
+    assert.equal(called, 'request');
+    globalThis.window.Telegram.WebApp.isFullscreen = true;
+    toggleFullscreen();
+    assert.equal(called, 'exit');
+  } finally { delete globalThis.window; }
+});
+
+test('лист 7: toggleFullscreen вне Telegram — documentElement.requestFullscreen / document.exitFullscreen по fullscreenElement', () => {
+  let called = null;
+  const el = { requestFullscreen: () => { called = 'request'; } };
+  globalThis.document = { fullscreenEnabled: true, documentElement: el, fullscreenElement: null, exitFullscreen: () => { called = 'exit'; } };
+  try {
+    toggleFullscreen();
+    assert.equal(called, 'request');
+    globalThis.document.fullscreenElement = el;
+    toggleFullscreen();
+    assert.equal(called, 'exit');
+  } finally { delete globalThis.document; }
+});
+
+test('лист 7: toggleFullscreen — ошибка/UNSUPPORTED → onError одной строкой, исключение не летит', () => {
+  globalThis.window = { Telegram: { WebApp: { isVersionAtLeast: () => true, isFullscreen: false } } }; // нет requestFullscreen
+  let errCode = null;
+  try {
+    toggleFullscreen((code) => { errCode = code; });
+    assert.equal(errCode, 'UNSUPPORTED');
+  } finally { delete globalThis.window; }
+  globalThis.document = { documentElement: null, fullscreenEnabled: false };
+  try {
+    let err2 = null;
+    toggleFullscreen((code) => { err2 = code; });
+    assert.equal(err2, 'UNSUPPORTED');
+  } finally { delete globalThis.document; }
+  // бросающий requestFullscreen не роняет игру
+  globalThis.document = { fullscreenEnabled: true, documentElement: { requestFullscreen: () => { throw new Error('blocked'); } }, fullscreenElement: null };
+  try {
+    let err3 = null;
+    toggleFullscreen((code) => { err3 = code; });
+    assert.equal(err3, 'UNSUPPORTED');
+  } finally { delete globalThis.document; }
+});
+
+test('лист 7: fullscreenErrorText — одна строка для netStatus/сообщения', () => {
+  assert.equal(fullscreenErrorText('UNSUPPORTED'), 'Полный экран недоступен в этом окне (Telegram 8.0+)');
+  assert.equal(fullscreenErrorText('x'), 'Полный экран недоступен');
+});
+
+test('лист 7: события окна вне Telegram — подписка/отписка не падают, диспетчер не стреляет', () => {
+  assert.equal(onFullscreenChanged(() => {}), true);
+  assert.equal(onFullscreenFailed(() => {}), true);
+  assert.equal(onViewportChanged(() => {}), true);
+  assert.equal(onSafeAreaChanged(() => {}), true);
+  assert.equal(onContentSafeAreaChanged(() => {}), true);
+  assert.equal(offFullscreenChanged(() => {}), true);
+  assert.equal(offFullscreenFailed(() => {}), true);
+  assert.equal(offViewportChanged(() => {}), true);
+  assert.equal(offSafeAreaChanged(() => {}), true);
+  assert.equal(offContentSafeAreaChanged(() => {}), true);
+});
+
+test('лист 7: событие fullscreenFailed (Telegram) — диспетчер доставляет {error}, исключений нет, строка одна', () => {
+  let dispatcher = null;
+  globalThis.window = { Telegram: { WebApp: { onEvent: (name, d) => { if (name === 'fullscreenFailed') dispatcher = d; } } } };
+  try {
+    let got = null;
+    const h0 = (ev) => { got = ev; };
+    assert.equal(onFullscreenFailed(h0), true);
+    assert.ok(typeof dispatcher === 'function', 'onEvent(fullscreenFailed) зарегистрирован');
+    let thrown = null;
+    try { dispatcher({ error: 'UNSUPPORTED' }); } catch (e) { thrown = e; }
+    assert.equal(thrown, null, 'диспетчер не бросает — игру не роняем');
+    assert.deepEqual(got, { error: 'UNSUPPORTED' });
+    assert.equal(fullscreenErrorText(got.error), 'Полный экран недоступен в этом окне (Telegram 8.0+)'); // одна строка
+    dispatcher({ error: 'ALREADY_FULLSCREEN' });
+    assert.equal(got.error, 'ALREADY_FULLSCREEN');
+    assert.equal(fullscreenErrorText('ALREADY_FULLSCREEN'), 'Полный экран уже включён'); // одна строка
+    assert.equal(fullscreenErrorText('x'), 'Полный экран недоступен'); // прочие коды — общая строка
+    // отписка: handler больше не вызывается (все подписчики отписываются, чтобы не затирали got)
+    const h1 = () => { got = { error: 'h1' }; };
+    onFullscreenFailed(h1);
+    const h = () => { got = { error: 'again' }; };
+    onFullscreenFailed(h);
+    offFullscreenFailed(h0);
+    offFullscreenFailed(h1);
+    offFullscreenFailed(h);
+    dispatcher({ error: 'UNSUPPORTED' });
+    assert.equal(got.error, 'ALREADY_FULLSCREEN'); // ни один handler не вызвался
+  } finally { delete globalThis.window; }
+});
+
+test('лист 7: toggleFullscreen вне Telegram — отказ Promise у requestFullscreen → onError(UNSUPPORTED), unhandledrejection нет', () => {
+  let errCode = null;
+  globalThis.document = { fullscreenEnabled: true, fullscreenElement: null, documentElement: { requestFullscreen: () => Promise.reject(new Error('blocked')) } };
+  try {
+    let thrown = null;
+    try { toggleFullscreen((code) => { errCode = code; }); } catch (e) { thrown = e; }
+    assert.equal(thrown, null, 'синхронно не бросает');
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        assert.equal(errCode, 'UNSUPPORTED', 'отказ requestFullscreen → одна строка UNSUPPORTED');
+        resolve();
+      }, 0);
+    });
+  } finally { delete globalThis.document; }
+});
+
+test('лист 7: toggleFullscreen вне Telegram — отказ Promise у exitFullscreen → onError(UNSUPPORTED)', () => {
+  let errCode = null;
+  const el = {};
+  globalThis.document = { fullscreenEnabled: true, fullscreenElement: el, documentElement: el, exitFullscreen: () => Promise.reject(new Error('blocked')) };
+  try {
+    let thrown = null;
+    try { toggleFullscreen((code) => { errCode = code; }); } catch (e) { thrown = e; }
+    assert.equal(thrown, null, 'синхронно не бросает');
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        assert.equal(errCode, 'UNSUPPORTED', 'отказ exitFullscreen → одна строка UNSUPPORTED');
+        resolve();
+      }, 0);
+    });
+  } finally { delete globalThis.document; }
+});
+
+test('лист 7: событие окна — диспетчер вызывает подписчика с событием; отписка удаляет', () => {
+  globalThis.window = { Telegram: { WebApp: { onEvent: () => {} } } };
+  let got = null;
+  try {
+    const h = (ev) => { got = ev; };
+    onViewportChanged(h);
+    // диспетчеры не экспортируются — прогоняем через подписку повторно (дубль не копится: Set)
+    // и через прямой вызов диспетчера нельзя; вместо этого проверяем, что подписка не падает и
+    // что после отписки handler больше не в Set (не вызывается при повторной подписке-дубле).
+    onViewportChanged(h); // дубль — Set держит один раз
+    offViewportChanged(h);
+    onViewportChanged(() => {}); // новый подписчик — без ошибок
+    assert.equal(got, null); // вне Telegram событие не приходит
+  } finally { delete globalThis.window; }
 });

@@ -10,7 +10,7 @@ import { sizeCanvas, toCanvasPoint, cssSize, cellStepPx } from './canvas.js'; //
 import { drawBoard3d, drawNext3d, pieceArrows } from './render3d.js';
 import { ISO_CELL } from './iso.js';
 import { isHandledKey, isKeyupReset } from './keys.js';
-import { bootstrapTelegram, hideBackButton, showBackButton, onBack, isTelegram, currentRoom, openInviteLink, appliedThemeVars } from './telegram.js';
+import { bootstrapTelegram, hideBackButton, showBackButton, onBack, isTelegram, currentRoom, openInviteLink, appliedThemeVars, fullscreenSupported, toggleFullscreen, fullscreenErrorText, onFullscreenChanged, onFullscreenFailed, onViewportChanged, onSafeAreaChanged, onContentSafeAreaChanged, applySafeArea } from './telegram.js';
 import { recognizeGestures } from './touch.js';
 import { nextView, screenToWorld, screenAxisToWorld } from './camera.js';
 import { hitTestArrows, drawGlyph, GLYPH_R } from './arrows.js';
@@ -32,7 +32,7 @@ const elBest = $('best'), elBest2 = $('best2');
 const modeNet = $('modeNet'), netCtl = $('netCtl'), btnNetCreate = $('btnNetCreate'), btnInvite = $('btnInvite'), netStatus = $('netStatus');
 const msgEl = $('msg'), msgText = $('msgText');
 const wrap2 = $('wrap2'), hud2 = $('hud2'), hint1 = $('hint1'), hint2 = $('hint2');
-const appEl = $('app'), menuEl = $('menu'), helpEl = $('help'), btnArrows = $('btnArrows');
+const appEl = $('app'), menuEl = $('menu'), helpEl = $('help'), btnArrows = $('btnArrows'), btnFullscreen = $('btnFullscreen');
 
 const STORE_KEY = 'agent-tetris:settings';
 const DEPTH_3D = 4;
@@ -736,6 +736,28 @@ applySettingsToMenu(readSettings());
 if (btnInvite) btnInvite.disabled = true;
 newGame();
 bootstrapTelegram();   // ready/expand/disableVerticalSwipes, тема, safe area
+// Лист 7 (решение 1, R11): ⛶ полный экран — видна, только если fullscreenSupported();
+// клик → toggleFullscreen; ошибку fullscreenFailed (UNSUPPORTED) — одной строкой в
+// netStatus (netSetStatus), игру не роняем (toggleFullscreen ловит исключения сам).
+if (btnFullscreen) {
+  btnFullscreen.style.display = fullscreenSupported() ? '' : 'none';
+  btnFullscreen.addEventListener('click', () => toggleFullscreen((code) => netSetStatus(fullscreenErrorText(code))));
+}
+// Лист 7 (R12): события окна Telegram → обновить отступы и пересчитать раскладку
+// тем же путём, что ResizeObserver (applyFit + render). viewportChanged — пересчёт
+// только при isStateStable (событие приходит с {isStateStable}).
+onFullscreenChanged(() => {
+  if (btnFullscreen) btnFullscreen.style.display = fullscreenSupported() ? '' : 'none';
+  applySafeArea();
+  applyFit(); render();
+});
+// Лист 7 (R11): в Telegram requestFullscreen не бросает, а присылает fullscreenFailed
+// (error=UNSUPPORTED/ALREADY_FULLSCREEN) — одной строкой в netStatus, игру не роняем.
+onFullscreenFailed((ev) => { netSetStatus(fullscreenErrorText((ev && ev.error) || 'UNSUPPORTED')); });
+onViewportChanged((ev) => { if (ev && ev.isStateStable === false) return; applySafeArea(); applyFit(); render(); });
+onSafeAreaChanged(() => { applySafeArea(); applyFit(); render(); });
+onContentSafeAreaChanged(() => { applySafeArea(); applyFit(); render(); });
+applySafeArea(); // отступы #app из --tg-safe-area-inset-* / --tg-content-safe-area-inset-* (лист 7)
 applyCanvasTheme(appliedThemeVars()); // D5: канвас берёт цвета темы (--t-bg/--t-bg-secondary/--t-text), запасные — прежние
 wireTouch();           // жесты на стакане + экранные кнопки + меню
 setupBackButton();     // в меню BackButton скрыт
