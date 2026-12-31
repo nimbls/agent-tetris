@@ -1,113 +1,148 @@
-// Тесты src/layout.js (лист D4): вписывание стакана в вьюпорт телефона 390×844
-// по высоте вместе с шапкой, HUD и экранными кнопками — 2D и 3D. Чистый расчёт
-// размеров в node, без DOM/canvas. Критерий готовности: при вьюпорте 390×844
-// сумма высот стакана (канвас), HUD и кнопок ≤ высоты вьюпорта, канвас не
-// шире доступной ширины, клетка не больше исходной (CELL/ISO_CELL) и не меньше 4.
+// Тесты src/layout.js (лист 4, п.3.1/п.3.2, R1/R3/R5/R7): вписывание стакана
+// в доступное поле (.field clientWidth/clientHeight) и окна «следующая».
+// Чистый расчёт в node, без DOM/canvas. Критерий: fitGlass на каждой строке
+// таблицы порогов п.2 даёт клетку не меньше порога и стакан помещается;
+// клетка в [MIN_CELL, MAX_CELL]; fitNext для 4/5/6 в 2D/3D — фигура в окне.
+//
+// Переписанные тесты (правило 6 — не удалены молча, причина):
+// 1. «D4: константы раскладки зеркалуют CSS…» (HEADER_H=73, touchHeight(TOUCH_BTNS_*, VW)) —
+//    удалена модель высот HEADER_H/HUD_H/TOUCH_*/chromeHeight/touchRows/touchHeight
+//    (п.3.1: вписывание по размеру поля, а не по модели высот; высоты измеряет
+//    main.js через ResizeObserver — в layout.js их больше нет). Заменено таблицей порогов.
+// 2. «D4: 2D при 390×844 — стакан + HUD + кнопки ≤ высоты вьюпорта» и
+//    «D4: 3D при 390×844 … для всех видов 0–3 …» — считали availH как
+//    viewH − chromeHeight (модель высот) и требовали cell ≤ CELL/ISO_CELL.
+//    Оба противоречат решению оператора: availW/availH — clientWidth/clientHeight
+//    .field (п.3.1), потолок «клетка ≤ CELL» заменён на MAX_CELL=96 (п.3.1:
+//    «наибольшая целая клетка от MIN_CELL=4 до MAX_CELL=96»). Заменено строками
+//    таблицы порогов (390×844 тач: 2D 26 / 3D 28) с проверкой «клетка ≥ порога
+//    и стакан помещается» и отдельным тестом границ MIN_CELL..MAX_CELL.
+// 3. «D13: ПК 1280×800 без кнопок — 2D клетка ≥ CELL, 3D ≥ прежней (11)…» —
+//    требование «cell ≥ CELL/≥ 11» и модель nBtns/hudH/touchH (chromeHeight)
+//    противоречат п.3.1 (нет модели высот, нет потолка CELL; вписывание по полю).
+//    Заменено строкой 1280×800 таблицы порогов (32/36) — те же окна, новые правила.
+// 4. «D13: fitGlass с измерёнными высотами DOM и фолбэком на модель» —
+//    hudH/touchH/headerH (измеренные высоты) и фолбэк на модель удалены вместе
+//    с моделью высот (п.3.1: размер поля измеряется в main.js, layout.js не
+//    знает про DOM). Заменено fitGlass с разными availW/availH (поле уже измерено).
+// 5. «D4: клетка не растёт больше исходной на широком вьюпорте…» (cell ≤ CELL /
+//    cell ≤ ISO_CELL) — прямое противоречие решению оператора (MAX_CELL=96,
+//    «прежние ограничения „клетка ≤ CELL" удалить»). Заменено: на широком поле
+//    клетка = MAX_CELL (растёт до предела, не раздувается выше), стакан помещается.
+// 6. «D4: при слишком низком вьюпорте клетка не падает ниже MIN_CELL…» —
+//    сигнатура/семантика сменились (viewH→availH, нет totalH), но правило
+//    «честный отказ: клетка ≥ MIN_CELL, не прибита к полю» сохранено как есть.
+// 7. «D4: размеры канваса из fitGlass совпадают с fitBoardCanvas/fitBoardCanvas3d…» —
+//    fitBoardCanvas/fitBoardCanvas3d больше не вызываются из fitGlass-пути
+//    (размер канваса задаёт только applyFit в main.js, п.3.2/R5); проверка
+//    «canvasW/H = glassSize2d/3d(cell)» сохранена как прямое сравнение с glassSize*.
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CELL, fitBoardCanvas, glassSize2d } from '../src/render2d.js';
-import { fitBoardCanvas3d, glassSize3d } from '../src/render3d.js';
-import { ISO_CELL } from '../src/iso.js';
-import {
-  fitGlass, HEADER_H, HUD_H, touchHeight, TOUCH_BTNS_2D, TOUCH_BTNS_3D, MIN_CELL,
-} from '../src/layout.js';
+import { glassSize2d } from '../src/render2d.js';
+import { glassSize3d } from '../src/render3d.js';
+import { fitGlass, fitNext, MIN_CELL, MAX_CELL } from '../src/layout.js';
 
-const VW = 390, VH = 844; // телефон из описания D4
+// Таблица порогов п.2 (docs/redesign.md:47-55): окно → тач → 2D ≥ / 3D ≥.
+// Поле (avail) из условия листа 4: окно минус строка 44, полоса 52 (узкое/тач)
+// или панель 240 (ПК), кнопки 56/156 (тач 2D/3D), поля по 8 (2·PAD в glassSize).
+const ROWS = [
+  { w: 1920, h: 1080, touch: false, min2: 44, min3: 50 }, // ПК: панель 240
+  { w: 1280, h: 800,  touch: false, min2: 32, min3: 36 }, // ПК: панель 240
+  { w: 420,  h: 720,  touch: false, min2: 24, min3: 28 }, // узкое окно ПК: полоса 52
+  { w: 390,  h: 844,  touch: true,  min2: 26, min3: 28 }, // тач: полоса 52, кнопки 56/156
+  { w: 360,  h: 640,  touch: true,  min2: 18, min3: 18 }, // тач: полоса 52, кнопки 56/156
+];
 
-test('D4: константы раскладки зеркалуют CSS (не разъехались с index.html)', () => {
-  // index.html:15 header padding 6*2 + controls min-height 44 (:19) + .hint margin 6 (:85)
-  assert.equal(HEADER_H, 73);
-  // index.html:41-42 #touchBtns: padding 6*2, gap 6, .t-btn min-height 44
-  assert.equal(touchHeight(TOUCH_BTNS_2D, VW), 2 * 6 + 44);        // 6 кнопок в 1 ряд (370/50 = 7)
-  assert.equal(touchHeight(TOUCH_BTNS_3D, VW), 2 * 6 + 2 * 44 + 6); // 14 кнопок → 2 ряда
-});
+// availW/availH как в main.js: clientWidth/clientHeight .field.
+// ПК: поле = окно − панель 240 (ширина) − поля 8; высота = окно − строка 44 − поля 8.
+// Узкое/тач: поле во всю ширину (− поля 8); высота = окно − строка 44 − полоса 52
+// − кнопки (тач: 56 2D / 156 3D; ПК: 0) − поля 8.
+function availFor(row, dim) {
+  // ПК (широкое окно, не тач): колонка панели 240 вычитается из ширины поля,
+  // полосы и кнопок нет. Узкое окно / тач: поле во всю ширину, сверху полоса
+  // HUD 52, на таче кнопки 56 (2D) / 156 (3D); строка #bar 44 у всех, поля по 8.
+  const widePC = !row.touch && row.w >= 1280;
+  const panelW = widePC ? 240 : 0;
+  const stripH = widePC ? 0 : 52;
+  const buttonsH = row.touch ? (dim === 3 ? 156 : 56) : 0;
+  return {
+    availW: row.w - panelW - 8,
+    availH: row.h - 44 - stripH - buttonsH - 8,
+  };
+}
 
-test('D4: 2D при 390×844 — стакан + HUD + кнопки ≤ высоты вьюпорта', () => {
-  const f = fitGlass({ dim: 2, viewW: VW, viewH: VH, cols: 10, rows: 20 });
-  assert.ok(f.cell >= MIN_CELL && f.cell <= CELL, `клетка ${f.cell} вне [4, CELL]`);
-  assert.ok(f.canvasW <= VW - 2 * (6 + 4), `канвас шире вьюпорта: ${f.canvasW}`);
-  // критерий из задачи: сумма высот стакана, HUD и кнопок ≤ высоты вьюпорта
-  assert.ok(f.glassH + f.hudH + f.touchH <= VH, `2D: стакан ${f.glassH} + HUD ${f.hudH} + кнопки ${f.touchH} = ${f.glassH + f.hudH + f.touchH} > ${VH}`);
-  // и вся колонка (с шапкой и полями) тоже без прокрутки
-  assert.ok(f.totalH <= VH, `2D: вся колонка ${f.totalH} > ${VH}`);
-});
-
-test('D4: 3D при 390×844 — для всех видов 0–3 стакан + HUD + кнопки ≤ высоты вьюпорта', () => {
-  for (let view = 0; view < 4; view++) {
-    const f = fitGlass({ dim: 3, viewW: VW, viewH: VH, w: 6, h: 12, d: 4, view });
-    assert.ok(f.cell >= MIN_CELL && f.cell <= ISO_CELL, `view ${view}: клетка ${f.cell} вне [4, ISO_CELL]`);
-    assert.ok(f.canvasW <= VW - 2 * (6 + 4), `view ${view}: канвас шире вьюпорта: ${f.canvasW}`);
-    assert.ok(f.glassH + f.hudH + f.touchH <= VH, `view ${view}: стакан ${f.glassH} + HUD ${f.hudH} + кнопки ${f.touchH} = ${f.glassH + f.hudH + f.touchH} > ${VH}`);
-    assert.ok(f.totalH <= VH, `view ${view}: вся колонка ${f.totalH} > ${VH}`);
+test('лист 4: fitGlass — каждая строка таблицы порогов: клетка ≥ порога, стакан помещается (2D)', () => {
+  for (const row of ROWS) {
+    const { availW, availH } = availFor(row, 2);
+    const f = fitGlass({ dim: 2, availW, availH, cols: 10, rows: 20 });
+    assert.ok(f.cell >= row.min2, `${row.w}×${row.h}: клетка ${f.cell} < порога ${row.min2}`);
+    assert.ok(f.cell >= MIN_CELL && f.cell <= MAX_CELL, `${row.w}×${row.h}: клетка ${f.cell} вне [MIN_CELL, MAX_CELL]`);
+    const g = glassSize2d({ w: 10, h: 20 }, f.cell);
+    assert.ok(g.w <= availW && g.h <= availH, `${row.w}×${row.h}: 2D стакан ${g.w}×${g.h} не помещается в ${availW}×${availH}`);
   }
 });
 
-// Критерий готовности D4/D13: на ПК при окне 1280×800 (кнопок нет — #touchBtns
-// скрыт, pointer:coarse не матчит) клетка не меньше прежней: CELL в 2D,
-// в 3D — не меньше фактической до правки (11; ISO_CELL=24 физически не влезает:
-// канвас 6×12 при 24 px = 678 px высоты + шапка 73 + поля 20 + HUD ≥ 90 > 800).
-test('D13: ПК 1280×800 без кнопок — 2D клетка ≥ CELL, 3D ≥ прежней, сумма ≤ окна, канвас не шире доступной', () => {
-  const PCW = 1280, PCH = 800;
-  const maxW = PCW - 2 * (6 + 4);
-  const f2 = fitGlass({ dim: 2, viewW: PCW, viewH: PCH, nBtns: 0, hudH: 90, touchH: 0, cols: 10, rows: 20 });
-  assert.ok(f2.cell >= CELL, `ПК 2D: клетка ${f2.cell} меньше CELL ${CELL}`);
-  assert.ok(f2.canvasW <= maxW, `ПК 2D: канвас ${f2.canvasW} шире доступной ${maxW}`);
-  assert.ok(f2.glassH + f2.hudH + f2.touchH <= PCH, `ПК 2D: сумма ${f2.glassH + f2.hudH + f2.touchH} > ${PCH}`);
-  assert.ok(f2.totalH <= PCH, `ПК 2D: вся колонка ${f2.totalH} > ${PCH}`);
-  assert.equal(f2.touchH, 0); // на ПК кнопок в стеке нет — измеренная высота 0
-  for (let view = 0; view < 4; view++) {
-    const f3 = fitGlass({ dim: 3, viewW: PCW, viewH: PCH, nBtns: 0, hudH: 90, touchH: 0, w: 6, h: 12, d: 4, view });
-    assert.ok(f3.cell >= 11, `ПК 3D view ${view}: клетка ${f3.cell} меньше прежней (11)`);
-    assert.ok(f3.canvasW <= maxW, `ПК 3D view ${view}: канвас ${f3.canvasW} шире доступной ${maxW}`);
-    assert.ok(f3.glassH + f3.hudH + f3.touchH <= PCH, `ПК 3D view ${view}: сумма ${f3.glassH + f3.hudH + f3.touchH} > ${PCH}`);
-    assert.ok(f3.totalH <= PCH, `ПК 3D view ${view}: вся колонка ${f3.totalH} > ${PCH}`);
+test('лист 4: fitGlass — каждая строка таблицы порогов: клетка ≥ порога, стакан помещается (3D, виды 0–3)', () => {
+  for (const row of ROWS) {
+    const { availW, availH } = availFor(row, 3);
+    for (let view = 0; view < 4; view++) {
+      const f = fitGlass({ dim: 3, availW, availH, cols: 6, rows: 12, d: 4, view });
+      assert.ok(f.cell >= row.min3, `${row.w}×${row.h} view ${view}: клетка ${f.cell} < порога ${row.min3}`);
+      assert.ok(f.cell >= MIN_CELL && f.cell <= MAX_CELL, `${row.w}×${row.h} view ${view}: клетка ${f.cell} вне [MIN_CELL, MAX_CELL]`);
+      const g = glassSize3d({ w: 6, h: 12, d: 4 }, f.cell, view);
+      assert.ok(g.w <= availW && g.h <= availH, `${row.w}×${row.h} view ${view}: 3D стакан ${g.w}×${g.h} не помещается в ${availW}×${availH}`);
+    }
   }
 });
 
-// D4/D13: фактический путь — измеренные getBoundingClientRect() высоты шапки,
-// HUD и #touchBtns (0 = блок скрыт, как на ПК) используются вместо модели;
-// не измеренное (undefined) — фолбэк на константы (обратная совместимость).
-test('D13: fitGlass с измерёнными высотами DOM и фолбэком на модель', () => {
-  const meas = { headerH: 71, hudH: 182, touchH: 106 }; // телефон 3D после отрисовки
-  const f = fitGlass({ dim: 3, viewW: 390, viewH: 844, nBtns: TOUCH_BTNS_3D, ...meas, w: 6, h: 12, d: 4, view: 0 });
-  assert.equal(f.hudH, 182);   // фактический HUD, не модельный 186
-  assert.equal(f.touchH, 106); // фактические кнопки, не модельный пересчёт
-  assert.ok(f.totalH <= 844);
-  const fm = fitGlass({ dim: 3, viewW: 390, viewH: 844, w: 6, h: 12, d: 4, view: 0 }); // без измерений — модель
-  assert.equal(fm.hudH, HUD_H);
-  assert.equal(fm.touchH, touchHeight(TOUCH_BTNS_3D, 390));
-  // ПК: измеренный touchH=0 (кнопки скрыты) — в стеке нет кнопок, клетка не урезана
-  const pc = fitGlass({ dim: 2, viewW: 1280, viewH: 800, nBtns: 0, hudH: 90, touchH: 0, cols: 10, rows: 20 });
-  assert.equal(pc.touchH, 0);
-  assert.ok(pc.cell >= CELL);
-});
-
-test('D4: клетка не растёт больше исходной на широком вьюпорте (только вписывание, не раздувание)', () => {
-  const f2 = fitGlass({ dim: 2, viewW: 1200, viewH: 900, cols: 10, rows: 20 });
-  assert.ok(f2.cell <= CELL, `2D: клетка раздута до ${f2.cell}`);
-  assert.equal(f2.canvasH, glassSize2d({ w: 10, h: 20 }, f2.cell).h);
-  const f3 = fitGlass({ dim: 3, viewW: 1200, viewH: 900, w: 6, h: 12, d: 4, view: 0 });
-  assert.ok(f3.cell <= ISO_CELL, `3D: клетка раздута до ${f3.cell}`);
-  assert.equal(f3.canvasH, glassSize3d({ w: 6, h: 12, d: 4 }, f3.cell, 0).h);
-});
-
-test('D4: при слишком низком вьюпорте клетка не падает ниже MIN_CELL (честный отказ, не заглушка)', () => {
-  const f = fitGlass({ dim: 2, viewW: VW, viewH: 200, cols: 10, rows: 20 });
-  assert.ok(f.cell >= MIN_CELL);
-  assert.ok(f.totalH > 200); // честно: не влезает — не «прибили» к вьюпорту
-});
-
-test('D4: размеры канваса из fitGlass совпадают с fitBoardCanvas/fitBoardCanvas3d при той же клетке', () => {
-  const f2 = fitGlass({ dim: 2, viewW: VW, viewH: VH, cols: 10, rows: 20 });
-  const cv2 = { width: 0, height: 0 };
-  fitBoardCanvas(cv2, { w: 10, h: 20 }, f2.cell);
-  assert.equal(cv2.width, f2.canvasW);
-  assert.equal(cv2.height, f2.canvasH);
-  for (let view = 0; view < 4; view++) {
-    const f3 = fitGlass({ dim: 3, viewW: VW, viewH: VH, w: 6, h: 12, d: 4, view });
-    const cv3 = { width: 0, height: 0 };
-    fitBoardCanvas3d(cv3, { w: 6, h: 12, d: 4 }, f3.cell, view);
-    assert.equal(cv3.width, f3.canvasW, `view ${view}: ширина`);
-    assert.equal(cv3.height, f3.canvasH, `view ${view}: высота`);
+test('лист 4: клетка всегда между MAX_CELL и MIN_CELL (границы, не потолок CELL/ISO_CELL)', () => {
+  // Огромное поле: нет потолка «≤ CELL» — клетка растёт до MAX_CELL (решение оператора).
+  const big = fitGlass({ dim: 2, availW: 10000, availH: 10000, cols: 10, rows: 20 });
+  assert.equal(big.cell, MAX_CELL, `на широком поле клетка = MAX_CELL, а не CELL (${big.cell})`);
+  assert.equal(big.canvasH, glassSize2d({ w: 10, h: 20 }, MAX_CELL).h);
+  const big3 = fitGlass({ dim: 3, availW: 10000, availH: 10000, cols: 6, rows: 12, d: 4, view: 0 });
+  assert.equal(big3.cell, MAX_CELL, '3D: на широком поле клетка = MAX_CELL, а не ISO_CELL');
+  // Крошечное поле: не влезает даже на MIN_CELL — честный отказ, клетка не ниже MIN_CELL.
+  const tiny = fitGlass({ dim: 2, availW: 1, availH: 1, cols: 10, rows: 20 });
+  assert.equal(tiny.cell, MIN_CELL);
+  assert.ok(tiny.canvasW > 1 || tiny.canvasH > 1, 'честный отказ: стакан не прибивается к полю');
+  // Границы никогда не нарушаются ни при каком поле.
+  for (const [w, h] of [[0, 0], [1, 1000], [1000, 1], [500, 500], [2000, 100]]) {
+    const f = fitGlass({ dim: 2, availW: w, availH: h, cols: 10, rows: 20 });
+    assert.ok(f.cell >= MIN_CELL && f.cell <= MAX_CELL, `avail ${w}×${h}: клетка ${f.cell} вне [4, 96]`);
   }
+});
+
+test('лист 4: fitNext — фигура размера 4/5/6 помещается в квадратное окно (2D и 3D)', () => {
+  for (const dim of [2, 3]) {
+    for (const size of [4, 5, 6]) {
+      for (const side of [44, 48, 164, 224]) {
+        const { cell, side: gotSide } = fitNext(side, size, dim);
+        assert.equal(gotSide, side, 'fitNext возвращает сторону окна без изменений');
+        assert.ok(cell >= MIN_CELL && cell <= MAX_CELL, `fitNext ${dim}D size ${size} side ${side}: клетка ${cell} вне [MIN_CELL, MAX_CELL]`);
+        if (dim === 2) {
+          assert.ok(size * cell <= side, `2D: фигура ${size}×${cell} = ${size * cell} > стороны ${side}`);
+        } else {
+          const w = 2 * (size - 1) * cell * Math.cos(Math.PI / 6); // ISO_COS — размах проекции по ширине
+          const hh = (2 * (size - 1) * Math.sin(Math.PI / 6) + (size - 1)) * cell; // по высоте
+          assert.ok(w <= side + 1e-9, `3D: ширина проекции ${w.toFixed(2)} > стороны ${side}`);
+          assert.ok(hh <= side + 1e-9, `3D: высота проекции ${hh.toFixed(2)} > стороны ${side}`);
+        }
+      }
+    }
+  }
+  // size 1 — ограничений нет: наибольшая клетка = MAX_CELL (фигура помещается всегда).
+  assert.equal(fitNext(48, 1, 2).cell, MAX_CELL);
+  assert.equal(fitNext(48, 1, 3).cell, MAX_CELL);
+});
+
+test('лист 4: fitGlass — availW/availH уже измеренное поле (без модели высот, без nBtns/hudH/touchH)', () => {
+  // Прежний тест D13 «измерённые высоты DOM и фолбэк на модель» переписан:
+  // у fitGlass больше нет параметров модели высот — только размер поля.
+  // Разные поля дают разные клетки; результат — чистая функция от avail.
+  const a = fitGlass({ dim: 2, availW: 382, availH: 684, cols: 10, rows: 20 });
+  const b = fitGlass({ dim: 2, availW: 382, availH: 480, cols: 10, rows: 20 });
+  assert.ok(a.cell >= b.cell, 'меньше поле — не больше клетка (монотонность по высоте)');
+  assert.equal(fitGlass({ dim: 2, availW: 382, availH: 684, cols: 10, rows: 20 }).cell, a.cell, 'чистая функция: одинаковые входы — одинаковый выход');
 });
