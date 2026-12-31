@@ -90,6 +90,10 @@ let view = 0;      // вид камеры 3D: 0…3, шаг 90° вокруг в
 // клавиши (Q/A — x, W/S — y, E/D — z). Раскладка экранная: вид не участвует.
 let arrowLayout = null;   // соло / board (player 1 в pvp)
 let arrowLayout2 = null;  // board2 (player 2 в pvp)
+// Лист 2 (п.3.6, R2): видимость стрелок поворота. На таче скрыты по умолчанию
+// (экранные кнопки), на ПК — видны. Переключает H (onKey) и #btnArrows (лист 3)
+// через toggleArrows(); render при скрытых не рисует и держит arrowLayout = null.
+let arrowsVisible = !(window.matchMedia && window.matchMedia('(pointer:coarse)').matches);
 let pressedArrow = null;  // {axis, dir} — подсветка стрелки на рендере
 let fitCell = null;       // клетка, вписанная в вьюпорт (src/layout.js: fitGlass)
 let recordAnnounced = false; // соло: рекорд для текущих dim/size уже проверен в конце игры (setBest вызывается один раз, не каждый кадр)
@@ -234,7 +238,7 @@ function wireTouch() {
   // на узких экранах — как boardCellPx для жестов). Ось и знак — из camera.js
   // (screenAxisToWorld): стрелка отдаёт экранную ось и dir, камера пересчитывает.
   function arrowClick(ev, el, layout) {
-    if (!layout || !game) return;
+    if (!layout || !arrowsVisible || !game) return; // лист 2: попадание только при видимых стрелках
     let g = game;
     if (mode === 'pvp' && typeof game.game === 'function') g = game.game(el === board2El ? 2 : 1);
     if (!g || g.dim !== 3 || g.over || g.paused) return;
@@ -467,10 +471,12 @@ function render() {
     if (g1.dim === 3) {
       fitBoardCanvas3d(boardEl, g1.board, fitCell || ISO_CELL, view);
       fitBoardCanvas3d(board2El, g2.board, fitCell || ISO_CELL, view);
-      arrowLayout = pieceArrows(g1.board, g1.piece, { view, cell: fitCell || ISO_CELL });
-      arrowLayout2 = pieceArrows(g2.board, g2.piece, { view, cell: fitCell || ISO_CELL });
-      drawBoard3d(ctx, g1.board, g1.piece, { view, cell: fitCell || ISO_CELL, arrowLayout, arrows: { highlight: pressedArrow } });
-      drawBoard3d(ctx2, g2.board, g2.piece, { view, cell: fitCell || ISO_CELL, arrowLayout: arrowLayout2, arrows: { highlight: pressedArrow } });
+      const layout1 = arrowsVisible ? pieceArrows(g1.board, g1.piece, { view, cell: fitCell || ISO_CELL, w: boardEl.width, h: boardEl.height }) : null;
+      const layout2 = arrowsVisible ? pieceArrows(g2.board, g2.piece, { view, cell: fitCell || ISO_CELL, w: board2El.width, h: board2El.height }) : null;
+      arrowLayout = layout1;
+      arrowLayout2 = layout2;
+      drawBoard3d(ctx, g1.board, g1.piece, { view, cell: fitCell || ISO_CELL, arrowLayout: layout1, arrowsVisible, arrows: { highlight: pressedArrow } });
+      drawBoard3d(ctx2, g2.board, g2.piece, { view, cell: fitCell || ISO_CELL, arrowLayout: layout2, arrowsVisible, arrows: { highlight: pressedArrow } });
       drawNext3d(nctx, g1.next, { view, cell: fitCell || ISO_CELL });
       drawNext3d(nctx2, g2.next, { view, cell: fitCell || ISO_CELL });
     } else {
@@ -494,8 +500,9 @@ function render() {
     if (g) {
       if (g.dim === 3) {
         fitBoardCanvas3d(boardEl, g.board, fitCell || ISO_CELL, view);
-        arrowLayout = pieceArrows(g.board, g.piece, { view, cell: fitCell || ISO_CELL });
-        drawBoard3d(ctx, g.board, g.piece, { view, cell: fitCell || ISO_CELL, arrowLayout, arrows: { highlight: pressedArrow } });
+        const layoutNet = arrowsVisible ? pieceArrows(g.board, g.piece, { view, cell: fitCell || ISO_CELL, w: boardEl.width, h: boardEl.height }) : null;
+        arrowLayout = layoutNet;
+        drawBoard3d(ctx, g.board, g.piece, { view, cell: fitCell || ISO_CELL, arrowLayout: layoutNet, arrowsVisible, arrows: { highlight: pressedArrow } });
         drawNext3d(nctx, g.next, { view, cell: fitCell || ISO_CELL });
       } else {
         arrowLayout = null;
@@ -525,8 +532,9 @@ function render() {
     const g = game;
     if (g.dim === 3) {
       fitBoardCanvas3d(boardEl, g.board, fitCell || ISO_CELL, view);
-      arrowLayout = pieceArrows(g.board, g.piece, { view, cell: fitCell || ISO_CELL });
-      drawBoard3d(ctx, g.board, g.piece, { view, cell: fitCell || ISO_CELL, arrowLayout, arrows: { highlight: pressedArrow } });
+      const layoutSolo = arrowsVisible ? pieceArrows(g.board, g.piece, { view, cell: fitCell || ISO_CELL, w: boardEl.width, h: boardEl.height }) : null;
+      arrowLayout = layoutSolo;
+      drawBoard3d(ctx, g.board, g.piece, { view, cell: fitCell || ISO_CELL, arrowLayout: layoutSolo, arrowsVisible, arrows: { highlight: pressedArrow } });
       drawNext3d(nctx, g.next, { view, cell: fitCell || ISO_CELL });
     } else {
       arrowLayout = null;
@@ -620,6 +628,7 @@ function onKey(e) {
   if (!handled) return;
   e.preventDefault();
   if (k === 'z' || k === 'Z') { view = nextView(view, -1); render(); return; } // против часовой
+  if (k === 'h' || k === 'H') { toggleArrows(); return; } // лист 2 (п.3.6): показать/скрыть стрелки
   if (k === 'c' || k === 'C') { view = nextView(view, 1); render(); return; }  // по часовой
   if (mode === 'pvp') {
     if (k === 'p' || k === 'P') { const p = game.pause(); btnPause.textContent = p ? 'Продолжить (P)' : 'Пауза (P)'; return; }
@@ -659,6 +668,15 @@ function onKey(e) {
       else if (k === ' ' || k === 'Spacebar') game.hardDrop();
     }
   }
+}
+
+// Лист 2 (п.3.6, R2): переключить видимость стрелок поворота (H и #btnArrows).
+// Стартовое значение — от matchMedia('(pointer:coarse)') (тач: скрыты, ПК:
+// видны). render() при скрытых стрелках не рисует и держит arrowLayout = null;
+// попадание по стрелкам (arrowClick) работает только когда они видны.
+function toggleArrows() {
+  arrowsVisible = !arrowsVisible;
+  render();
 }
 
 function togglePause() {

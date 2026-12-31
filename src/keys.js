@@ -2,6 +2,9 @@
 // (src/main.js: onKey — список handled; keyup — сброс pressedArrow).
 // Лист 30, D3: повороты камеры Q (ось x, +1) и E (ось z, +1) в 3D были в
 // onKey, но отсутствовали в списке handled — клавиши не доходили до обработки.
+// Лист 2 (п.3.6, R2): H — переключатель видимости стрелок поворота (toggleArrows
+// в main.js; её же вызывает кнопка #btnArrows из листа 3); отпускание H
+// сбрасывает pressedArrow, как у остальных клавиш поворота.
 // Чистые функции, без DOM — для теста (test/keys.test.js).
 
 export const HANDLED_KEYS = [
@@ -16,6 +19,9 @@ export const HANDLED_KEYS = [
   'z', 'Z', 'c', 'C',
   // D3: повороты камеры в 3D — Q (ось x, +1) и E (ось z, +1)
   'q', 'Q', 'e', 'E',
+  // лист 2 (п.3.6, R2): H — показать/скрыть стрелки поворота (ПК: видны по
+  // умолчанию, тач: скрыты; кнопка #btnArrows листа 3 вызывает ту же функцию)
+  'h', 'H',
 ];
 
 // Копия списка (вход не мутируется) — для тестов и экрана настроек.
@@ -29,7 +35,7 @@ export function isHandledKey(k) {
 }
 
 // Клавиши, отпускание которых сбрасывает pressedArrow (нижний регистр).
-export const KEYUP_RESET = ['q', 'a', 'w', 's', 'e', 'd', 'r', 'f', 't', 'g'];
+export const KEYUP_RESET = ['q', 'a', 'w', 's', 'e', 'd', 'r', 'f', 't', 'g', 'h'];
 
 // Чистая: сбрасывает ли клавиша pressedArrow (keyup в src/main.js).
 export function isKeyupReset(k) {
