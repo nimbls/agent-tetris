@@ -1,7 +1,7 @@
 // Тесты чистого состояния меню (src/menu-state.js). Без DOM — в node его нет.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_MENU, normalizeSettings, menuReducer, isTwoBoards, hudView } from '../src/menu-state.js';
+import { DEFAULT_MENU, normalizeSettings, menuReducer, isTwoBoards, hudView, startPaused } from '../src/menu-state.js';
 
 test('DEFAULT_MENU — начальное состояние листа 3', () => {
   assert.deepEqual(DEFAULT_MENU, { size: 4, dim: 2, mode: 'solo', open: true });
@@ -63,4 +63,21 @@ test('hudView: полоса у обоих стаканов pvp, у #wrap2 в net
   assert.equal(hudView('solo', true), 'stripe');
   assert.equal(hudView('pvp', true), 'stripe');
   assert.equal(hudView('net', true), 'stripe');
+});
+
+test('startPaused: меню открыто без комнаты — игра стартует на паузе (D6)', () => {
+  assert.equal(startPaused({ open: true }), true);
+  assert.equal(startPaused({ open: true, room: undefined }), true);
+  assert.equal(startPaused({ open: true, room: '' }), true);
+});
+
+test('startPaused: меню закрыто — игра стартует как обычно (D6)', () => {
+  assert.equal(startPaused({ open: false }), false);
+  assert.equal(startPaused({ open: false, room: 'abc12345' }), false);
+  assert.equal(startPaused({}), false);
+});
+
+test('startPaused: вход по комнате (?room=/start_param) — сразу сетевой режим без паузы (D6)', () => {
+  assert.equal(startPaused({ open: true, room: 'abc12345' }), false);
+  assert.equal(startPaused({ open: true, room: 'room7' }), false);
 });
