@@ -363,6 +363,50 @@ test('лист 7: события окна вне Telegram — подписка/�
   assert.equal(offContentSafeAreaChanged(() => {}), true);
 });
 
+test('лист D (D9): вне Telegram onFullscreenChanged слушает document fullscreenchange — диспатч вызывает handler', () => {
+  let calls = 0;
+  globalThis.document = { fullscreenEnabled: true, addEventListener: (name, d) => { globalThis.__fsch = d; }, removeEventListener: () => {} };
+  try {
+    assert.equal(onFullscreenChanged(() => { calls++; }), true);
+    globalThis.__fsch(new Event('fullscreenchange'));
+    assert.equal(calls, 1);
+    globalThis.__fsch(new Event('fullscreenchange'));
+    assert.equal(calls, 2);
+  } finally { delete globalThis.__fsch; delete globalThis.document; }
+});
+
+test('лист D (D9): после offFullscreenChanged диспатч fullscreenchange handler не вызывает', () => {
+  let calls = 0;
+  const h = () => { calls++; };
+  globalThis.document = { fullscreenEnabled: true, addEventListener: () => {}, removeEventListener: () => {} };
+  try {
+    onFullscreenChanged(h);
+    offFullscreenChanged(h);
+    // document-событие вне Telegram: диспетатчер уже снят, handler не вызывается
+    assert.equal(calls, 0);
+  } finally { delete globalThis.document; }
+});
+
+test('лист D (D9): в Telegram (initData:"x") fullscreenchange на document не вешается, wa.onEvent вызывается', () => {
+  let onEventCalls = 0;
+  let docAddCalls = 0;
+  globalThis.window = { Telegram: { WebApp: { initData: 'x', isVersionAtLeast: () => true, onEvent: () => { onEventCalls++; } } } };
+  globalThis.document = { addEventListener: () => { docAddCalls++; } };
+  try {
+    assert.equal(onFullscreenChanged(() => {}), true);
+    assert.equal(onEventCalls, 1);
+    assert.equal(docAddCalls, 0); // в Telegram document fullscreenchange не дублируем
+  } finally { delete globalThis.window; delete globalThis.document; }
+});
+
+test('лист D (D9): подписка/отписка fullscreenchange без document не падает', () => {
+  delete globalThis.document;
+  try {
+    assert.equal(onFullscreenChanged(() => {}), true);
+    assert.equal(offFullscreenChanged(() => {}), true);
+  } finally { /* document отсутствует — не восстанавливаем */ }
+});
+
 test('лист 7: событие fullscreenFailed (Telegram) — диспетчер доставляет {error}, исключений нет, строка одна', () => {
   let dispatcher = null;
   globalThis.window = { Telegram: { WebApp: { onEvent: (name, d) => { if (name === 'fullscreenFailed') dispatcher = d; } } } };
