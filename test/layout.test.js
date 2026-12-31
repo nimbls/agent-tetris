@@ -41,7 +41,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { glassSize2d } from '../src/render2d.js';
 import { glassSize3d } from '../src/render3d.js';
-import { fitGlass, fitNext, MIN_CELL, MAX_CELL } from '../src/layout.js';
+import { fitGlass, fitNext, nextSide, fieldSizePx, MIN_CELL, MAX_CELL } from '../src/layout.js';
 
 // Таблица порогов п.2 (docs/redesign.md:47-55): окно → тач → 2D ≥ / 3D ≥.
 // Поле (avail) из условия листа 4: окно минус строка 44, полоса 52 (узкое/тач)
@@ -145,4 +145,49 @@ test('лист 4: fitGlass — availW/availH уже измеренное пол�
   const b = fitGlass({ dim: 2, availW: 382, availH: 480, cols: 10, rows: 20 });
   assert.ok(a.cell >= b.cell, 'меньше поле — не больше клетка (монотонность по высоте)');
   assert.equal(fitGlass({ dim: 2, availW: 382, availH: 684, cols: 10, rows: 20 }).cell, a.cell, 'чистая функция: одинаковые входы — одинаковый выход');
+});
+
+test('лист C (D2): nextSide — панель по раскладке, а не по ширине HUD', () => {
+  // Полоса над полем (pvp/net-узкое/узкое окно): 386 px при окне 420 — НЕ панель,
+  // канвас «следующая» всегда 44–48 px, не 370 (не съедает высоту поля, стаканы ПвП равны).
+  const strip = nextSide(386, false);
+  assert.ok(strip >= 44 && strip <= 48, `полоса 386×40: сторона ${strip} вне 44–48`);
+  assert.notEqual(strip, 370, 'полоса не должна давать ширину панели (386−16)');
+  // Узкая полоса тоже зажата в 44–48 (не меньше 44, не больше 48).
+  assert.equal(nextSide(40, false), 44, 'полоса уже 44 — всё равно минимум 44');
+  assert.equal(nextSide(120, false), 48, 'полоса 120: зажата в 44–48 (верхняя граница)');
+  assert.equal(nextSide(300, false), 48, 'широкая полоса: верхняя граница 48, не 284');
+  // Колонка сбоку от поля (ПК, соло, .wrap "field hud"): сторона = ширина − поля 16.
+  assert.equal(nextSide(200, true), 184, 'колонка 200×600: 200−16 = 184');
+  assert.equal(nextSide(60, true), 44, 'колонка: пол 44, не отрицательная сторона');
+  // Без HUD — прежний дефолт (не падает).
+  assert.equal(nextSide(0, false), 44, '0 px в полосе — минимум 44, не NaN');
+});
+
+test('лист C (D3): fieldSizePx — элемент есть, значит как есть (даже 0); фолбэк на окно — только без элемента', () => {
+  // Поле 360×0: высота 0, а не window.innerHeight (канвас 328×632 поверх кнопок не возникает).
+  const zero = fieldSizePx({ clientW: 360, clientH: 0, elExists: true });
+  assert.deepEqual(zero, { w: 360, h: 0 }, 'поле 360×0: высота остаётся 0');
+  // Элемент есть, но измерения 0×0 — тоже 0×0, без фолбэка на окно.
+  const empty = fieldSizePx({ clientW: 0, clientH: 0, elExists: true });
+  assert.deepEqual(empty, { w: 0, h: 0 }, 'элемент 0×0: 0×0, не окно');
+  // Элемента нет — фолбэк на окно (390×640 как в задаче).
+  const fb = fieldSizePx({ elExists: false, fallbackW: 390, fallbackH: 640 });
+  assert.deepEqual(fb, { w: 390, h: 640 }, 'без элемента — фолбэк на окно');
+  // Без фолбэков в окружении без window — дефолты, не NaN.
+  const def = fieldSizePx({ elExists: false });
+  assert.equal(def.w, 390, 'фолбэк ширины по умолчанию 390');
+  assert.equal(def.h, 844, 'фолбэк высоты по умолчанию 844');
+});
+
+test('лист C (D3): fitGlass при поле 360×0 не падает и честно отдаёт MIN_CELL', () => {
+  // Высота поля 0: стакан не влезает даже на MIN_CELL — честный отказ, без падения.
+  const f = fitGlass({ dim: 2, availW: 360, availH: 0, cols: 10, rows: 20 });
+  assert.equal(f.cell, MIN_CELL, '360×0: клетка = MIN_CELL (честный отказ)');
+  assert.ok(Number.isFinite(f.canvasW) && Number.isFinite(f.canvasH), '360×0: размеры канваса числа, не NaN');
+  assert.ok(f.canvasH <= 0 || f.cell === MIN_CELL, 'при высоте 0 стакан не раздувается на высоту окна');
+  // 3D при 0 тоже не падает.
+  const f3 = fitGlass({ dim: 3, availW: 360, availH: 0, cols: 6, rows: 12, d: 4, view: 1 });
+  assert.equal(f3.cell, MIN_CELL, '3D 360×0: клетка = MIN_CELL, без падения');
+  assert.ok(Number.isFinite(f3.canvasW) && Number.isFinite(f3.canvasH), '3D 360×0: размеры канваса числа');
 });

@@ -18,7 +18,7 @@ import { getBest, refreshBest, setBest } from './records.js';
 import { normalizeSettings, isTwoBoards } from './menu-state.js';
 import { NetClient, createRoomId, rngPieceProvider, NET_ERROR_TEXT, NET_FINISH_TEXT, netFinishText } from './net.js';
 import { resultText } from './result-text.js';
-import { fitGlass, fitNext } from './layout.js';
+import { fitGlass, fitNext, nextSide, fieldSizePx } from './layout.js';
 
 const $ = (id) => document.getElementById(id);
 const boardEl = $('board'), nextEl = $('next'), ctx = boardEl.getContext('2d'), nctx = nextEl.getContext('2d');
@@ -177,9 +177,16 @@ function applyFit() {
   const dim = game.dim === 3 ? 3 : 2;
   const view0 = dim === 3 ? view : 0;
   const fieldSize = (el) => {
-    const w = el && el.clientWidth ? el.clientWidth : (window.innerWidth || document.documentElement.clientWidth || 390);
-    const h = el && el.clientHeight ? el.clientHeight : (window.innerHeight || document.documentElement.clientHeight || 844);
-    return { w, h };
+    // Лист C (D3): элемент поля есть — его clientWidth/clientHeight как есть,
+    // даже 0 (360×0 не превращается в окно 360×640); фолбэк на окно — только
+    // когда элемента нет (окружение без DOM). fitGlass при 0 не падает.
+    return fieldSizePx({
+      clientW: el ? el.clientWidth : 0,
+      clientH: el ? el.clientHeight : 0,
+      elExists: Boolean(el),
+      fallbackW: window.innerWidth || document.documentElement.clientWidth || 390,
+      fallbackH: window.innerHeight || document.documentElement.clientHeight || 844,
+    });
   };
   const f1 = fitGlass({ dim, availW: fieldSize(field1El).w, availH: fieldSize(field1El).h, cols: b.w, rows: b.h, d: b.d || 1, view: view0 });
   // поле 2: локальный ПвП — свой fitGlass на #field2; сетевой — стакан соперника в #field2 тем же fitGlass.
@@ -195,14 +202,23 @@ function applyFit() {
   set(board2El, f2);
   // окно «следующая»: сторона канваса — ширина панели (hud.clientWidth − поля 16)
   // или 44–48 px в полосе (узкое/pvp/net-узкое); клетка — fitNext (фигура 6).
-  const nextSide = (hudEl) => {
+  // Лист C (D2): «панель» определяется раскладкой, а не шириной HUD — иначе
+  // полоса над полем шириной 386 px (окно 420) считалась панелью, канвас
+  // раздувался на всю ширину HUD, съедал высоту поля и делал стаканы ПвП неравными.
+  const hudPanel = (hudEl, wrapEl) => {
+    if (!hudEl) return false;
+    let areas = '';
+    if (wrapEl) { try { areas = getComputedStyle(wrapEl).gridTemplateAreas || ''; } catch (e) { areas = ''; } }
+    if (areas) return areas.includes('"field hud"'); // .wrap в две колонки: ПК, соло
+    return hudEl.clientHeight > hudEl.clientWidth; // фолбэк без computed: колонка выше, чем шире
+  };
+  const nextSide = (hudEl, wrapEl) => {
     if (!hudEl) return 120;
     const cw = hudEl.clientWidth || 120;
-    const raw = cw - 16; // поля .wrap (padding 8*2) на ПК
-    return cw >= 180 ? raw : Math.min(48, Math.max(44, raw)); // полоса: 44–48 px
+    return nextSide(cw, hudPanel(hudEl, wrapEl)); // панель: ширина − 16; полоса: 44–48
   };
-  const s1 = nextSide(hud2 && hud2.style.display !== 'none' ? hud2 : document.getElementById('hud'));
-  const s2 = nextSide(hud2);
+  const s1 = nextSide(hud2 && hud2.style.display !== 'none' ? hud2 : document.getElementById('hud'), hud2 && hud2.style.display !== 'none' ? wrap2 : document.getElementById('wrap1'));
+  const s2 = nextSide(hud2, wrap2);
   const n1 = fitNext(s1, 6, dim);
   const n2 = fitNext(s2, 6, dim);
   nextCell = n1.cell;

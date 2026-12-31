@@ -67,3 +67,27 @@ export function fitNext(availPx, pieceSize, dim) {
   if (limit < MAX_CELL) cell = Math.max(MIN_CELL, Math.floor(limit));
   return { cell, side };
 }
+
+// Лист C (D2): сторона квадратного канваса окна «следующая». Чистая функция.
+// «Панель» (сторона = ширина HUD − поля .wrap 16 px) — только когда HUD стоит
+// колонкой сбоку от поля (ПК, соло, .wrap в две колонки "field hud"); в полосе
+// над полем (pvp, net-узкое, узкое окно — шаблон "hud" auto "field") — всегда
+// 44–48 px, какой бы широкой полоса ни была: 386 px при окне 420 не раздувает
+// канвас и не съедает высоту поля, стаканы локального ПвП остаются равными.
+export function nextSide(availPx, panel) {
+  const px = Math.max(0, availPx || 0);
+  if (panel) return Math.max(44, px - 16); // колонка сбоку: ширина − поля 16
+  return Math.min(48, Math.max(44, px)); // полоса над полем: всегда 44–48 px
+}
+
+// Лист C (D3): размер поля из измерений элемента. Элемент есть — его
+// clientWidth/clientHeight как есть, даже 0 (фолбэк на окно — только когда
+// элемента нет: окружение без DOM). fitGlass при 0 не падает: честно отдаёт
+// MIN_CELL (не влезает даже на MIN_CELL — честный отказ, не заглушка).
+export function fieldSizePx({ clientW, clientH, elExists, fallbackW, fallbackH } = {}) {
+  if (elExists) return { w: clientW ?? 0, h: clientH ?? 0 };
+  return {
+    w: fallbackW ?? ((typeof window !== 'undefined' && window.innerWidth) || 390),
+    h: fallbackH ?? ((typeof window !== 'undefined' && window.innerHeight) || 844),
+  };
+}
