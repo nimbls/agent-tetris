@@ -15,7 +15,7 @@ import { recognizeGestures } from './touch.js';
 import { nextView, screenToWorld, screenAxisToWorld } from './camera.js';
 import { hitTestArrows, drawGlyph, GLYPH_R } from './arrows.js';
 import { getBest, refreshBest, setBest } from './records.js';
-import { normalizeSettings, isTwoBoards, startPaused } from './menu-state.js';
+import { normalizeSettings, isTwoBoards, startPaused, pauseText } from './menu-state.js';
 import { NetClient, createRoomId, rngPieceProvider, NET_ERROR_TEXT, NET_FINISH_TEXT, netFinishText } from './net.js';
 import { resultText } from './result-text.js';
 import { fitGlass, fitNext, nextSide, fieldSizePx } from './layout.js';
@@ -160,8 +160,7 @@ function setupBackButton() {
       // Пауза через общий путь (Game.pause / Versus.pause — оба стакана в ПвП).
       const p = game.pause ? game.pause() : (game.players ? game.players[0].pause() : false);
       setPauseGlyph(btnPause, p);
-      if (p) showMsg(msgEl, msgText, 'Пауза');
-      else showMsg(msgEl, msgText, '');
+      showMsg(msgEl, msgText, pauseText({ paused: p, menuOpen: menuEl ? menuEl.classList.contains('open') : false }));
     });
   } else {
     hideBackButton();
@@ -536,7 +535,7 @@ function render() {
     if (elBest) elBest.textContent = getBest(g1.dim, g1.size) ?? '—'; // рекорд пары, показ без записи
     if (elBest2) elBest2.textContent = getBest(g1.dim, g1.size) ?? '—';
     if (game.winner !== null) showMsg(msgEl, msgText, `Победил игрок ${game.winner} (${g1.dim === 3 ? '3D' : '2D'}). Enter — заново.`);
-    else if (g1.paused) showMsg(msgEl, msgText, 'Пауза');
+    else if (g1.paused) showMsg(msgEl, msgText, pauseText({ paused: g1.paused, menuOpen: menuEl ? menuEl.classList.contains('open') : false }));
     else showMsg(msgEl, msgText, '');
   } else if (mode === 'net') {
     const g = game;
@@ -588,7 +587,7 @@ function render() {
         const isNew = setBest(g.dim, g.size, g.score); // превышение → true и запись; ошибки глушатся
         showMsg(msgEl, msgText, `Игра окончена. Счёт: ${g.score}.${isNew ? ' Новый рекорд!' : ''} R — заново.`);
       }
-    } else if (g.paused) showMsg(msgEl, msgText, 'Пауза');
+    } else if (g.paused) showMsg(msgEl, msgText, pauseText({ paused: g.paused, menuOpen: menuEl ? menuEl.classList.contains('open') : false }));
     else showMsg(msgEl, msgText, '');
   }
 }
@@ -720,7 +719,7 @@ function toggleArrows() {
 function togglePause() {
   if (!game || game.gameOver) return;
   game.pause();
-  showMsg(msgEl, msgText, game.paused ? 'Пауза' : '');
+  showMsg(msgEl, msgText, pauseText({ paused: game.paused, menuOpen: menuEl ? menuEl.classList.contains('open') : false }));
   setPauseGlyph(btnPause, game.paused);
 }
 

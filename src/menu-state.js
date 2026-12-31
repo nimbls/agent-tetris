@@ -55,3 +55,11 @@ export function hudView(mode, narrow) {
 export function startPaused({ open, room } = {}) {
   return Boolean(open) && !Boolean(room);
 }
+
+// Лист B (D10): «Пауза» показывается только при закрытой меню. Чистый ответ
+// для main.js — без DOM: если игра на паузе И оверлей #menu не открыт
+// (classList.contains('open') читает main.js сам), текст «Пауза»; иначе ''.
+// После закрытия меню (× или ☰) на паузе menuOpen=false → «Пауза» снова видна.
+export function pauseText({ paused, menuOpen } = {}) {
+  return Boolean(paused) && !Boolean(menuOpen) ? 'Пауза' : '';
+}
