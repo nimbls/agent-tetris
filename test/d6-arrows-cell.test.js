@@ -22,7 +22,7 @@ import {
 import {
   arrowMetrics, layoutArrows, hitTestArrows, axisDir,
 } from '../src/arrows.js';
-import { cellToView, viewSize } from '../src/camera.js';
+import { viewSize } from '../src/camera.js';
 import { project, ISO_CELL } from '../src/iso.js';
 
 const W = 6, H = 12, D = 4;
@@ -134,19 +134,19 @@ for (const cell of [12, 24, 48]) {
   }
 }
 
-// 3. glassSize3d без запаса (п.3.6): проекция стакана (bbox фактических
-//    канонических углов через cellToView+project — те же данные, что у
-//    boardBounds3d) + 2·PAD по ширине и + 2·PAD + 4 по высоте. Слагаемого
-//    arrowMargin3d нет (функция удалена листом 2).
+// 3. glassSize3d без запаса (п.3.6): проекция стакана (bbox 8 углов коробки
+//    в КООРДИНАТАХ ВИДА — xv in {0,vs.w}, zv in {0,vs.d}, y in {0,h},
+//    project напрямую, D7; те же данные, что у boardBounds3d) + 2·PAD по
+//    ширине и + 2·PAD + 4 по высоте. Слагаемого arrowMargin3d нет (удалена листом 2).
 for (const cell of [12, 24, 48]) {
   for (let view = 0; view < 4; view++) {
     test(`D6→лист2: glassSize3d(cell=${cell}, view=${view}) без запаса — проекция + 2·PAD / + 2·PAD + 4`, () => {
       const board = boardOf(pieces[0]);
       const g = glassSize3d(board, cell, view);
+      const vs = viewSize(board, view);
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-      for (const x of [0, board.w]) for (const z of [0, board.d]) for (const y of [0, board.h]) {
-        const cv = cellToView([x, y, z], view, board);
-        const p = project(cv.x, y, cv.z, cell);
+      for (const xv of [0, vs.w]) for (const zv of [0, vs.d]) for (const y of [0, board.h]) {
+        const p = project(xv, y, zv, cell);
         if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
         if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
       }
