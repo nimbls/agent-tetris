@@ -6,88 +6,68 @@
 <title>agent-tetris — полимино 2D/3D, соло и PvP</title>
 <style>
   :root { color-scheme: dark; }
-  html, body { margin: 0; padding: 0; }
-  body { font-family: system-ui, sans-serif; background: var(--t-bg, #10141c); color: var(--t-text, #d7dce6); min-height: 100vh; }
-  /* Мобильная раскладка (spec: 390×844 и до 360 по ширине — без прокрутки) */
-  @media (max-width: 480px) {
-    html, body { height: 100%; overflow: hidden; }
-    body { display: flex; flex-direction: column; }
-    header { flex: none; padding: 6px 10px; gap: 8px; }
-    header h1 { font-size: 14px; margin: 0 6px 0 0; }
-    .controls { flex-wrap: nowrap; gap: 4px; }
-    .controls label { font-size: 11px; gap: 4px; }
-    .controls select, .controls button { font-size: 12px; padding: 4px 6px; min-width: 44px; min-height: 44px; }
-    /* Компактное меню: настройки (размер/режим) свёрнуты ПО УМОЛЧАНИЮ,
-       кнопка ⋯ (btnMenu) разворачивает через класс .expanded */
-    .controls .ctl-extra { display: none; }
-    .controls.expanded .ctl-extra { display: inline-flex; }
-    #stage { flex: 1 1 auto; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; align-items: flex-start; min-height: 0; }
-    .wrap { flex: 1 1 auto; min-width: 0; padding: 4px; display: flex; flex-direction: column; }
-    /* HUD под стаканом (а не рядом): при 360px ширины канвас 260px + HUD
-       рядом давали ~390px и обрезку. В столбец — по ширине без прокрутки. */
-    #hud { font-size: 12px; line-height: 1.4; min-width: 0; width: 100%; }
-    #hud .big { font-size: 18px; }
-    /* D4/D13: канвас стакана не сжимается CSS — fitGlass (src/layout.js) уже
-       гарантирует canvasW ≤ доступной ширины (viewW − 2*(#stage pad + .wrap pad)),
-       а applyFit ставит атрибуты и style width/height 1:1; max-width:100% пережимало
-       канвас 362×457 до 344×457 (сплющен на 5%) на 390×844. */
-    #board, #board2 { max-width: none; height: auto; }
-    #next, #next2 { max-width: 96px; max-height: 96px; } /* D4: «Следующая фигура» не раздувает HUD на телефоне (src/layout.js: HUD_NEXT_H) */
-    #touchBtns { order: 2; width: 100%; }
-    #msg { position: fixed; inset: 0; }
-  }
-  /* D4: подсказка клавиатуры (раскладка клавиш) на телефоне не нужна — скрыта.
-     #netStatus (тоже .hint) не трогаем: это статус соединения, не клавиатура. */
-  @media (max-width: 480px), (pointer: coarse) {
-    #hint1, #hint2 { display: none; }
-  }
-  /* На тач-устройствах (pointer: coarse) — то же компактное меню по умолчанию,
-     даже если ширина больше 480px (планшеты в режиме курсора не трогаем) */
-  @media (pointer: coarse) {
-    .controls .ctl-extra { display: none; }
-    .controls.expanded .ctl-extra { display: inline-flex; }
-  }
-  /* Экранные кнопки — только на тач-устройствах (pointer: coarse) */
-  #touchBtns { display: none; flex-wrap: wrap; gap: 6px; padding: 6px 10px; }
-  #touchBtns .t-btn { min-width: 44px; min-height: 44px; font-size: 18px; padding: 0 8px; }
-  #touchBtns .t-ico { display: block; width: 24px; height: 24px; margin: 1px auto 0; }
-  /* Лист 3: состав кнопок зависит от размерности (2D/3D). data-dim у кнопок:
-     2 — только 2D (⟳ поворот фигуры), 3 — только 3D (6 стрелок поворота,
-     сдвиг по глубине ⤊/⤋, ⟲/⟳ поворот камеры). Без data-dim — в обоих. */
-  #touchBtns[data-dim="2"] [data-dim="3"] { display: none; }
-  #touchBtns[data-dim="3"] [data-dim="2"] { display: none; }
-  @media (pointer: coarse) {
-    #touchBtns { display: flex; }
-  }
-  /* Локальный PvP «два стакана на одной клавиатуре» — только на ПК */
-  @media (pointer: coarse) {
-    #modePvp-wrap { display: none; }
-  }
-  @media (pointer: fine) {
-    #touchBtns { display: none; }
-  }
-  /* Кнопка ⋯ (развернуть настройки): видна там, где настройки свёрнуты
-     по умолчанию (узкое окно ≤480px ИЛИ pointer: coarse). На широком
-     ПК-окне (>480px, pointer: fine) настройки развёрнуты — кнопка не нужна.
-     Скрытие только CSS-правилом, без inline-стилей (index.html/main.js). */
-  @media (min-width: 481px) and (pointer: fine) {
-    #btnMenu { display: none; }
-  }
-  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--t-hint, #263040); }
-  header h1 { font-size: 16px; margin: 0 8px 0 0; }
-  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-  label { font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+  body { font-family: system-ui, sans-serif; background: var(--t-bg, #10141c); color: var(--t-text, #d7dce6); }
+  /* Лист 3: страница — CSS grid на весь вьюпорт (п.2 «Целевая раскладка»).
+     Строки: #bar auto, #wrap1/#wrap2 1fr, #touchBtns auto; колонки по режиму. */
+  #app { display: grid; height: 100dvh; grid-template: "bar bar" auto "w1 w2" 1fr "btns btns" auto / 1fr auto; }
+  #bar { display: flex; align-items: center; gap: 6px; padding: 0 10px; flex: none; height: 44px; border-bottom: 1px solid var(--t-hint, #263040); }
+  #bar h1 { font-size: 14px; margin: 0 8px 0 0; white-space: nowrap; }
+  #bar .spacer { flex: 1 1 auto; }
+  #bar button, #bar a { font: inherit; background: var(--t-button, #1c2532); color: var(--t-button-text, #d7dce6); border: 1px solid var(--t-hint, #3a4a5e); border-radius: 6px; padding: 4px 8px; min-height: 34px; min-width: 34px; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+  #bar button:hover { background: var(--t-hint, #263345); }
+  #bar #netStatus { font-size: 11px; color: var(--t-hint, #8fa0b4); margin: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  @media (max-width: 599px), (max-aspect-ratio: 3/4) { #bar h1 { display: none; } }
+  /* Лист 3: ↻ стрелки поворота — только в 3D (main.js ставит #app[data-dim]) */
+  [data-dim="2"] #btnArrows { display: none; }
+  /* Лист 3: оверлеи — меню #menu (настройки + «Играть»), справка #help (в ней #hint1),
+     сообщение #msg. Открыты классом .open (меню — и при первом запуске). */
+  #menu, #help, #msg { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: var(--t-bg, rgba(8,12,18,.75)); z-index: 10; }
+  #menu.open, #help.open, #help:target, #msg.show { display: flex; }
+  #menu > div, #help > div { background: var(--t-bg-secondary, #1c2634); border: 1px solid var(--t-hint, #3a4a5e); border-radius: 10px; padding: 18px 26px; max-width: 560px; width: calc(100% - 32px); max-height: 90dvh; overflow: auto; }
+  #help > div { width: calc(100% - 64px); }
+  #menu h2, #help h2 { margin: 0 0 10px; font-size: 17px; }
+  #menu .close, #help .close { float: right; font-size: 18px; line-height: 1; min-height: 0; min-width: 0; padding: 0 6px; }
+  #controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  #controls label { font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+  #netCtl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0 0; }
   select, button { font: inherit; background: var(--t-button, #1c2532); color: var(--t-button-text, #d7dce6); border: 1px solid var(--t-hint, #3a4a5e); border-radius: 6px; padding: 5px 10px; }
   button:hover { background: var(--t-hint, #263345); }
-  #stage { display: flex; gap: 16px; padding: 14px; align-items: flex-start; flex-wrap: wrap; }
-  .wrap { background: var(--t-bg-secondary, #161d28); border: 1px solid var(--t-hint, #263040); border-radius: 8px; padding: 8px; }
+  /* Лист 3: блок стакана .wrap — свой grid. Вид «панель» (по умолчанию):
+     поле | HUD 180–240 px. Вид «полоса»: HUD (auto) над полем (1fr). */
+  .wrap { background: var(--t-bg-secondary, #161d28); border: 1px solid var(--t-hint, #263040); border-radius: 8px; padding: 8px; min-width: 0; min-height: 0; display: grid; grid-template: "field hud" 1fr / 1fr minmax(180px, 240px); }
+  .field { min-width: 0; min-height: 0; overflow: hidden; display: grid; place-items: center; }
+  .field canvas { max-width: none; height: auto; }
+  #wrap2 { display: none; }
+  #hud, #hud2 { font-size: 13px; line-height: 1.45; min-width: 120px; }
+  #hud .big, #hud2 .big { font-size: 20px; font-weight: 700; }
+  #hud2.p2 { border-left: 2px solid var(--t-hint, #3a4a5e); padding-left: 12px; }
+  .keys { margin-top: 8px; }
+  .keys summary { font-size: 12px; color: var(--t-hint, #8fa0b4); cursor: pointer; }
+  .keys[open] summary { color: var(--t-text, #c9d2e0); }
+  /* Полоса: оба стакана в pvp, #wrap2 в net, все в узком окне (п.2). */
+  [data-mode="pvp"] { grid-template-columns: 1fr 1fr; }
+  [data-mode="pvp"] #wrap2 { display: grid; }
+  [data-mode="pvp"] .wrap, [data-mode="net"] #wrap2 { grid-template: "hud" auto "field" 1fr / 1fr; }
+  [data-mode="net"] { grid-template-columns: 1fr minmax(180px, 240px); }
+  [data-mode="net"] #wrap2 { display: grid; }
+  [data-mode="net"] #hud2 { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: center; }
+  @media (max-width: 599px), (max-aspect-ratio: 3/4) {
+    .wrap { grid-template: "hud" auto "field" 1fr / 1fr; }
+    #hud, #hud2 { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: center; }
+  }
   /* Лист 7: сетевой ПвП — уменьшенный стакан соперника */
   #wrap2.net #board2 { max-width: 140px; height: auto; }
-  #netStatus { margin: 4px 14px; }
-  #stage.pvp { gap: 24px; }
-  #hud { font-size: 14px; line-height: 1.5; min-width: 130px; }
-  #hud .big { font-size: 22px; font-weight: 700; }
-  #hud.p2 { border-left: 2px solid var(--t-hint, #3a4a5e); padding-left: 14px; }
+  /* Экранные кнопки — только на тач (pointer: coarse), внизу: grid-area btns */
+  #touchBtns { grid-area: btns; display: none; flex-wrap: wrap; gap: 6px; padding: 6px 10px; }
+  #touchBtns .t-btn { min-width: 44px; min-height: 44px; font-size: 18px; padding: 0 8px; }
+  #touchBtns .t-ico { display: block; width: 24px; height: 24px; margin: 1px auto 0; }
+  #touchBtns[data-dim="2"] [data-dim="3"] { display: none; }
+  #touchBtns[data-dim="3"] [data-dim="2"] { display: none; }
+  @media (pointer: coarse) { #touchBtns { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); } }
+  @media (pointer: fine) { #touchBtns { display: none; } }
+  @media (pointer: coarse) { #modePvp-wrap { display: none; } }
+  /* Сообщение-оверлей */
   #msg { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: var(--t-bg, rgba(8,12,18,.75)); font-size: 18px; text-align: center; padding: 24px; }
   #msg.show { display: flex; }
   #msg div { background: var(--t-bg-secondary, #1c2634); border: 1px solid var(--t-hint, #3a4a5e); border-radius: 10px; padding: 22px 34px; }
@@ -97,69 +77,86 @@
 </style>
 </head>
 <body>
-<header>
-  <h1>agent-tetris</h1>
-  <div class="controls" id="controls">
-    <label class="ctl-extra">Размер: <select id="sizeSel">
-      <option value="4">4 — тетрис</option>
-      <option value="5">5 — пентис</option>
-      <option value="6">6 — гексис</option>
-    </select></label>
-    <label class="ctl-extra"><input type="radio" name="dim" value="2" id="dim2"> 2D</label>
-    <label class="ctl-extra"><input type="radio" name="dim" value="3" id="dim3"> 3D</label>
-    <label class="ctl-extra" id="modePvp-wrap"><input type="radio" name="mode" value="pvp" id="modePvp"> PvP — два стакана</label>
-<label class="ctl-extra" id="modeNet-wrap"><input type="radio" name="mode" value="net" id="modeNet"> ПвП по сети</label>
-    <label class="ctl-extra"><input type="radio" name="mode" value="solo" id="modeSolo"> соло</label>
-    <button id="btnNew">Новая игра</button>
-    <button id="btnPause">Пауза (P)</button>
-    <span id="netCtl" class="ctl-extra">
-      <button id="btnNetCreate">Создать комнату</button>
-      <button id="btnInvite">Позвать друга</button>
-    </span>
-    <button id="btnMenu" title="Меню (настройки)">⋯</button>
-  </div>
-  <div id="netStatus" class="hint"></div>
-</header>
-<div id="stage">
+<div id="app">
+  <header id="bar">
+    <button id="btnMenu" title="Меню (настройки)">&#9776;</button>
+    <h1>agent-tetris</h1>
+    <span class="spacer"></span>
+    <button id="btnPause" title="Пауза (P)">&#8248;</button>
+    <button id="btnArrows" title="Стрелки поворота (H)" data-dim="3">&#8635;</button>
+    <button id="btnFullscreen" title="Полный экран">&#10798;</button>
+    <a id="btnHelp" href="#help" title="Справка по клавишам">?</a>
+    <div id="netStatus" class="hint"></div>
+  </header>
   <div class="wrap" id="wrap1">
-    <canvas id="board" width="260" height="500"></canvas>
-    <div id="touchBtns">
-      <button class="t-btn" data-cmd="left" aria-label="Влево">←</button>
-      <button class="t-btn" data-cmd="right" aria-label="Вправо">→</button>
-      <button class="t-btn" data-cmd="in" data-dim="3" aria-label="К себе (глубина)">⤊</button>
-      <button class="t-btn" data-cmd="out" data-dim="3" aria-label="От себя (глубина)">⤋</button>
-      <button class="t-btn" data-cmd="rot:x:1" data-dim="3" aria-label="Поворот x по часовой"><canvas class="t-ico" width="24" height="24"></canvas></button>
-      <button class="t-btn" data-cmd="rot:x:-1" data-dim="3" aria-label="Поворот x против часовой"><canvas class="t-ico" width="24" height="24"></canvas></button>
-      <button class="t-btn" data-cmd="rot:y:1" data-dim="3" aria-label="Поворот y по часовой"><canvas class="t-ico" width="24" height="24"></canvas></button>
-      <button class="t-btn" data-cmd="rot:y:-1" data-dim="3" aria-label="Поворот y против часовой"><canvas class="t-ico" width="24" height="24"></canvas></button>
-      <button class="t-btn" data-cmd="rot:z:1" data-dim="3" aria-label="Поворот z по часовой"><canvas class="t-ico" width="24" height="24"></canvas></button>
-      <button class="t-btn" data-cmd="rot:z:-1" data-dim="3" aria-label="Поворот z против часовой"><canvas class="t-ico" width="24" height="24"></canvas></button>
-      <button class="t-btn" data-cmd="soft" aria-label="Мягкое падение">↓</button>
-      <button class="t-btn" data-cmd="hard" aria-label="Сброс">⤓</button>
-      <button class="t-btn" data-cmd="rotate" data-dim="2" aria-label="Поворот">⟳</button>
-      <button class="t-btn" data-cmd="pause" aria-label="Пауза">⏸</button>
-      <button class="t-btn" data-cmd="cam:-1" data-dim="3" aria-label="Вид против часовой">⟲</button>
-      <button class="t-btn" data-cmd="cam:1" data-dim="3" aria-label="Вид по часовой">⟳</button>
-    </div>
-    <div class="hint" id="hint1"></div>
+    <div class="field" id="field1"><canvas id="board" width="260" height="500"></canvas></div>
     <div id="hud">
       <div>Игрок 1 · счёт <span class="big" id="score">0</span></div>
       <div>Уровень <span id="level">1</span> · линии <span id="lines">0</span></div>
       <div>Рекорд <span class="big" id="best">—</span></div>
       <div class="hint">Следующая фигура:</div>
       <div class="wrap"><canvas id="next" width="120" height="120"></canvas></div>
+      <details class="keys"><summary>Клавиши</summary>2D: стрелки — сдвиг/мягкое падение · Up/X — поворот · Пробел — сброс · P — пауза · R — заново. 3D: Q/A W/S E/D — повороты экранных осей · Z/C — вид · Shift — мягкое падение.</details>
     </div>
   </div>
-  <div class="wrap" id="wrap2" style="display:none">
-    <canvas id="board2" width="260" height="500"></canvas>
-    <div class="hint" id="hint2"></div>
-    <div id="hud2" class="hud p2" style="display:none">
+  <div class="wrap" id="wrap2">
+    <div class="field" id="field2"><canvas id="board2" width="260" height="500"></canvas></div>
+    <div id="hud2" class="p2">
       <div>Игрок 2 · счёт <span class="big" id="score2">0</span></div>
       <div>Уровень <span id="level2">1</span> · линии <span id="lines2">0</span></div>
       <div>Рекорд <span class="big" id="best2">—</span></div>
       <div class="hint">Следующая фигура:</div>
       <div class="wrap"><canvas id="next2" width="120" height="120"></canvas></div>
+      <div class="hint" id="hint2"></div>
     </div>
+  </div>
+  <div id="touchBtns">
+    <button class="t-btn" data-cmd="left" aria-label="Влево">&#8592;</button>
+    <button class="t-btn" data-cmd="right" aria-label="Вправо">&#8594;</button>
+    <button class="t-btn" data-cmd="in" data-dim="3" aria-label="К себе (глубина)">&#10570;</button>
+    <button class="t-btn" data-cmd="out" data-dim="3" aria-label="От себя (глубина)">&#10571;</button>
+    <button class="t-btn" data-cmd="rot:x:1" data-dim="3" aria-label="Поворот x по часовой"><canvas class="t-ico" width="24" height="24"></canvas></button>
+    <button class="t-btn" data-cmd="rot:x:-1" data-dim="3" aria-label="Поворот x против часовой"><canvas class="t-ico" width="24" height="24"></canvas></button>
+    <button class="t-btn" data-cmd="rot:y:1" data-dim="3" aria-label="Поворот y по часовой"><canvas class="t-ico" width="24" height="24"></canvas></button>
+    <button class="t-btn" data-cmd="rot:y:-1" data-dim="3" aria-label="Поворот y против часовой"><canvas class="t-ico" width="24" height="24"></canvas></button>
+    <button class="t-btn" data-cmd="rot:z:1" data-dim="3" aria-label="Поворот z по часовой"><canvas class="t-ico" width="24" height="24"></canvas></button>
+    <button class="t-btn" data-cmd="rot:z:-1" data-dim="3" aria-label="Поворот z против часовой"><canvas class="t-ico" width="24" height="24"></canvas></button>
+    <button class="t-btn" data-cmd="soft" aria-label="Мягкое падение">&#8595;</button>
+    <button class="t-btn" data-cmd="hard" aria-label="Сброс">&#10543;</button>
+    <button class="t-btn" data-cmd="rotate" data-dim="2" aria-label="Поворот">&#10227;</button>
+    <button class="t-btn" data-cmd="pause" aria-label="Пауза">&#9200;</button>
+    <button class="t-btn" data-cmd="cam:-1" data-dim="3" aria-label="Вид против часовой">&#10226;</button>
+    <button class="t-btn" data-cmd="cam:1" data-dim="3" aria-label="Вид по часовой">&#10227;</button>
+  </div>
+</div>
+<div id="menu" class="open">
+  <div>
+    <button class="close" aria-label="Закрыть">&#10005;</button>
+    <h2>Настройки</h2>
+    <div id="controls">
+      <label>Размер: <select id="sizeSel">
+        <option value="4">4 — тетрис</option>
+        <option value="5">5 — пентис</option>
+        <option value="6">6 — гексис</option>
+      </select></label>
+      <label><input type="radio" name="dim" value="2" id="dim2"> 2D</label>
+      <label><input type="radio" name="dim" value="3" id="dim3"> 3D</label>
+      <label id="modePvp-wrap"><input type="radio" name="mode" value="pvp" id="modePvp"> PvP — два стакана</label>
+      <label id="modeNet-wrap"><input type="radio" name="mode" value="net" id="modeNet"> ПвП по сети</label>
+      <label><input type="radio" name="mode" value="solo" id="modeSolo"> соло</label>
+    </div>
+    <div id="netCtl">
+      <button id="btnNetCreate">Создать комнату</button>
+      <button id="btnInvite">Позвать друга</button>
+    </div>
+    <div style="margin-top:12px"><button id="btnNew">Играть</button></div>
+  </div>
+</div>
+<div id="help">
+  <div>
+    <a class="close" href="#" aria-label="Закрыть">&#10005;</a>
+    <h2>Справка по клавишам</h2>
+    <div id="hint1" class="hint"></div>
   </div>
 </div>
 <div id="msg"><div id="msgText"></div></div>

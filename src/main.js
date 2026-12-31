@@ -14,6 +14,7 @@ import { recognizeGestures } from './touch.js';
 import { nextView, screenToWorld, screenAxisToWorld } from './camera.js';
 import { hitTestArrows, drawGlyph, GLYPH_R } from './arrows.js';
 import { getBest, refreshBest, setBest } from './records.js';
+import { normalizeSettings, isTwoBoards } from './menu-state.js';
 import { NetClient, createRoomId, rngPieceProvider, NET_ERROR_TEXT, NET_FINISH_TEXT, netFinishText } from './net.js';
 import { resultText } from './result-text.js';
 import { fitGlass, TOUCH_BTNS_2D, TOUCH_BTNS_3D } from './layout.js';
@@ -29,6 +30,7 @@ const elBest = $('best'), elBest2 = $('best2');
 const modeNet = $('modeNet'), netCtl = $('netCtl'), btnNetCreate = $('btnNetCreate'), btnInvite = $('btnInvite'), netStatus = $('netStatus');
 const msgEl = $('msg'), msgText = $('msgText');
 const wrap2 = $('wrap2'), hud2 = $('hud2'), hint1 = $('hint1'), hint2 = $('hint2');
+const appEl = $('app'), menuEl = $('menu'), helpEl = $('help'), btnArrows = $('btnArrows');
 
 const STORE_KEY = 'agent-tetris:settings';
 const DEPTH_3D = 4;
@@ -42,11 +44,7 @@ function saveSettings(s) {
 }
 
 function readSettings() {
-  const s = loadSettings();
-  const size = (s.size === 5 || s.size === 6) ? s.size : 4;
-  const dim = s.dim === 3 ? 3 : 2;
-  const mode = s.mode === 'pvp' ? 'pvp' : (s.mode === 'net' ? 'net' : 'solo');
-  return { size, dim, mode };
+  return normalizeSettings(loadSettings());
 }
 
 function applySettingsToMenu({ size, dim, mode }) {
@@ -131,6 +129,7 @@ function backToMenu() {
   game = null;
   wrap2.style.display = 'none';
   hud2.style.display = 'none';
+  if (appEl) appEl.dataset.mode = 'solo';      // лист 3: #app[data-mode] рядом со скрытием wrap2
   showMsg(msgEl, msgText, '');
   btnPause.textContent = 'Пауза (P)';
   hideBackButton();
@@ -262,16 +261,21 @@ function wireTouch() {
       if (cmd) applyTouchCmd(cmd);
     });
   }
-  // Кнопка сворачивания меню (настройки): на узком экране и на тач
-  // настройки свёрнуты ПО УМОЛЧАНИЮ (CSS: .controls .ctl-extra {display:none}
-  // на max-width:480px и pointer:coarse), ⋯ разворачивает через .expanded.
-  // Видимость самой ⋯ — только CSS (см. index.html): на >480px+pointer:fine
-  // скрыта, иначе видна. Inline-стилей нет — они перебивали бы медиа-запросы.
+  // Кнопка ☰ (меню): открывает оверлей #menu (настройки + «Играть») и ставит паузу.
+  // Настройки больше не живут в шапке (R4) — #controls внутри #menu. Видимость
+  // самой ☰ — только CSS (см. index.html): видна всегда. Inline-стилей нет.
   const btnMenu = $('btnMenu');
   if (btnMenu) {
     btnMenu.addEventListener('click', () => {
-      const c = $('controls');
-      if (c) c.classList.toggle('expanded');
+      if (!menuEl) return;
+      const opening = !menuEl.classList.contains('open');
+      menuEl.classList.toggle('open');
+      if (opening && game && !game.paused) togglePause(); // ☰ открывает меню и ставит паузу
+    });
+  }
+  if (menuEl) {
+    menuEl.addEventListener('click', (ev) => { // × внутри меню закрывает оверлей
+      if (ev.target && ev.target.classList.contains('close')) menuEl.classList.remove('open');
     });
   }
 }
@@ -298,6 +302,7 @@ function paintGlyphs() {
 function syncTouchDim() {
   const btns = $('touchBtns');
   if (btns && game) btns.dataset.dim = String(game.dim === 3 ? 3 : 2);
+  if (appEl && game) appEl.dataset.dim = String(game.dim === 3 ? 3 : 2); // лист 3: #btnArrows видна только в 3D
 }
 
 function applyTouchCmd(cmd) {
@@ -391,6 +396,7 @@ function beginNetGame(seed) {
   netActive = true;
   netSentOver = false;
   opponent = null;
+  if (appEl) appEl.dataset.mode = 'net';
   if (net) net.stateProvider = () => ({ grid: gridSnapshot(game), score: game ? game.score : 0, lines: game ? game.lines : 0 });
   wrap2.style.display = '';
   hud2.style.display = '';
@@ -409,6 +415,7 @@ function netStart() {
   netCleanup();
   const roomId = currentRoom() || createRoomId();
   if (!modeNet.checked) { mode = 'net'; modeNet.checked = true; saveSettings(menuSettings()); }
+  if (appEl) appEl.dataset.mode = 'net';
   wrap2.style.display = '';
   hud2.style.display = '';
   wrap2.classList.add('net');
@@ -438,19 +445,17 @@ function newGame() {
   const s = menuSettings();
   saveSettings(s);
   mode = s.mode;
+  if (appEl) appEl.dataset.mode = mode;           // лист 3: #app[data-mode] рядом с показом/скрытием wrap2
   recordAnnounced = false;                       // новая игра — рекорд проверяем заново в конце
   refreshBest(s.dim, s.size);                    // подтянуть рекорд из хранилища в кэш (ошибки глушатся)
   if (s.mode === 'net' || currentRoom()) { netStart(); return; }
   const w = s.dim === 3 ? 6 : 10, h = s.dim === 3 ? 12 : 20, d = s.dim === 3 ? DEPTH_3D : 1;
-  if (s.mode === 'pvp') {
-    game = new Versus({ size: s.size, dim: s.dim, width: w, height: h, depth: d, gravityMs: 750 });
-    wrap2.style.display = '';
-    hud2.style.display = '';
-  } else {
-    game = new Game({ size: s.size, dim: s.dim, width: w, height: h, depth: d, gravityMs: 750 });
-    wrap2.style.display = 'none';
-    hud2.style.display = 'none';
-  }
+  game = s.mode === 'pvp'
+    ? new Versus({ size: s.size, dim: s.dim, width: w, height: h, depth: d, gravityMs: 750 })
+    : new Game({ size: s.size, dim: s.dim, width: w, height: h, depth: d, gravityMs: 750 });
+  const two = isTwoBoards(mode);                 // лист 3: pvp/net — два стакана, соло — один
+  wrap2.style.display = two ? '' : 'none';
+  hud2.style.display = two ? '' : 'none';
   hint1.innerHTML = hintText(s.dim, s.mode);
   hint2.innerHTML = s.mode === 'pvp' ? 'Игрок 2: ' + (s.dim === 3
     ? '←/→ — x · ↑/↓ — глубина · numpad 8/2 и , / . — поворот y · numpad 7/1 и / — поворот x · numpad 0 — мягкое падение · Пробел — сброс'
@@ -691,8 +696,12 @@ document.addEventListener('keyup', (e) => {
   const k = (e.key || '').toLowerCase();
   if (isKeyupReset(k)) { pressedArrow = null; render(); }
 });
-btnNew.addEventListener('click', newGame);
+btnNew.addEventListener('click', () => {
+  if (menuEl) menuEl.classList.remove('open');   // лист 3: «Играть» закрывает меню
+  newGame();
+});
 btnPause.addEventListener('click', togglePause);
+if (btnArrows) btnArrows.addEventListener('click', toggleArrows); // лист 3: ↻ показать/скрыть стрелки
 [dim2, dim3].forEach((el) => el.addEventListener('change', () => {
   saveSettings(menuSettings());
   newGame(); // переключатель 2D↔3D сразу запускает игру в выбранном режиме
