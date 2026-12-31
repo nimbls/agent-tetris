@@ -22,7 +22,7 @@ import {
 
 const PAD = 8;
 export { PAD };
-const COL = {
+export const COL = {
   bg: '#161d28',
   well: '#263040',      // каркас стакана
   wellEdge: '#3a4a5e',  // рёбра дна/задних стенок
@@ -30,7 +30,21 @@ const COL = {
   piece: [255, 209, 102],
   ghost: [140, 160, 190],
   next: [111, 220, 140],
+  // Лист 6 (R10): палитра глубины — 6 цветов по кругу, в одном объекте
+  // с остальными цветами (как COL). Слой 0 — дно; соседние слои разные.
+  layers: ['#3a5a8c', '#5aa8c4', '#8fd08a', '#e8c45a', '#e07a5f', '#b26b8c'],
 };
+
+// Лист 6 (R10): цвет слоя h − 1 − y (0 — дно) из палитры COL.layers по кругу.
+// Чистая функция: без ctx/DOM/стороны эффектов, соседние слои разного цвета
+// (6 цветов палитры попарно различны), y вне [0, h−1] тоже работает (mod 6).
+export function layerColor(y, h) {
+  const idx = ((h - 1 - y) % 6 + 6) % 6;
+  const hex = COL.layers[idx];
+  const m = hex.match(/^#([0-9a-f]{6})$/i);
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
 
 // Дефолтный «стакан» окна «следующая»: клетки фигуры мировые, но канонический
 // сдвиг нужен один для всех клеток фигуры (центрирование компенсирует его).
@@ -202,16 +216,54 @@ function drawWell(ctx, board, ox, oy, cell, view) {
 
 const shift = (pt, ox, oy) => ({ x: pt.x + ox, y: pt.y + oy });
 
-// «Тень» (призрак) фигуры на дне: спуск по y до упора, бледные грани.
-function drawGhost(ctx, board, piece, ox, oy, cell, view) {
+// «Тень» (призрак) фигуры на дне: спуск по y до упора, контур места падения.
+// Лист 6 (R10): рисуется ПОСЛЕ всех кубов (порядок задаёт drawBoard3d),
+// контуром — без заливки, линия 2 px, цвет фигуры (COL.piece), а не
+// полупрозрачной заливкой до кубов. Чистая по ctx — для теста (render3d-depth).
+export function drawGhost(ctx, board, piece, ox, oy, cell, view) {
   if (!piece) return;
   const dist = hardDropDistance(board, piece);
   if (dist <= 0) return;
   const ghost = { cells: piece.cells.map((c) => [...c]), x: piece.x, y: piece.y + dist, z: piece.z || 0 };
-  const abs = board.pieceCells(ghost);
+  const rgb = `rgb(${COL.piece.join(', ')})`;
+  for (const c of board.pieceCells(ghost)) drawCube(ctx, c[0], c[1], c[2], cell, COL.piece, ox, oy, { fill: false, stroke: rgb, lineWidth: 2 }, view, board);
+}
+
+// Лист 6 (R10): след фигуры на дне — уникальные канонические пары (x', z')
+// клеток текущей фигуры (cellToView, п.3.4; y не участвует — клетки дна под
+// фигурой имеют те же x', z'). Порядок — порядок клеток фигуры (детерминирован),
+// дубликаты сняты. Чистая функция — для теста (render3d-depth).
+export function floorFootprint(board, piece, view) {
+  if (!piece) return [];
+  const seen = new Set();
+  const out = [];
+  for (const c of board.pieceCells(piece)) {
+    const cv = cellToView(c.length === 3 ? c : [c[0], c[1], 0], view, board);
+    const k = `${cv.x},${cv.z}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push([cv.x, cv.z]);
+  }
+  return out;
+}
+
+// Лист 6 (R10): след на дне — клетки дна (y = h, сетка drawWell) под каждой
+// клеткой текущей фигуры (по x', z' из floorFootprint) заливаются
+// полупрозрачным цветом фигуры (globalAlpha 0.35, top-грань клетки дна).
+// Вызывается в drawBoard3d после drawWell и до drawCubes (заливка дна под
+// кубами). Чистая по ctx — для теста (render3d-depth).
+export function drawFloorTrace(ctx, board, piece, ox, oy, cell, view) {
+  if (!piece) return;
+  const h = board.h;
+  const alpha = 0.35;
   ctx.save();
-  ctx.globalAlpha = 0.45;
-  for (const c of abs) drawCube(ctx, c[0], c[1], c[2], cell, COL.ghost, ox, oy, { fill: true, stroke: false }, view, board);
+  ctx.globalAlpha = alpha;
+  for (const [xv, zv] of floorFootprint(board, piece, view)) {
+    const c = corners(xv, h, zv, cell, view, board);
+    ctx.fillStyle = faceColor(COL.piece, 'top');
+    path(ctx, [c.tl, c.tr, c.br, c.bl].map((p) => ({ x: p.x + ox, y: p.y + oy })));
+    ctx.fill();
+  }
   ctx.restore();
 }
 
@@ -227,7 +279,7 @@ export function depthOrder(cells, view, board) {
 
 // Все кубы (зафиксированные + текущая фигура), отсортированные painter's
 // algorithm по каноническим клеткам вида (depthOrder/compareDepth, п.3.5).
-function drawCubes(ctx, board, piece, ox, oy, cell, view) {
+export function drawCubes(ctx, board, piece, ox, oy, cell, view) {
   const cubes = [];
   for (const k of board.cells) {
     const p = k.split(',');
@@ -242,7 +294,7 @@ function drawCubes(ctx, board, piece, ox, oy, cell, view) {
   }
   const order = depthOrder(cubes, view, board);
   for (const c of order) {
-    drawCube(ctx, c[0], c[1], c[2], cell, pieceKeys.has(`${c[0]},${c[1]},${c[2]}`) ? COL.piece : COL.locked, ox, oy, { fill: true }, view, board);
+    drawCube(ctx, c[0], c[1], c[2], cell, pieceKeys.has(`${c[0]},${c[1]},${c[2]}`) ? COL.piece : layerColor(c[1], board.h), ox, oy, { fill: true }, view, board);
   }
 }
 
@@ -297,8 +349,13 @@ export function drawBoard3d(ctx, board, piece, opts = {}) {
   ctx.fillStyle = canvasColors().bg; // D5: фон 3D-канваса из темы, как 2D (applyCanvasTheme)
   ctx.fillRect(0, 0, c.w, c.h);
   drawWell(ctx, board3, ox, oy, cell, view);
-  drawGhost(ctx, board3, piece, ox, oy, cell, view);
+  // Лист 6 (R10): след на дне — полупрозрачная заливка клеток дна (y = h,
+  // сетка drawWell) под каждой клеткой текущей фигуры (по x', z') — до кубов.
+  drawFloorTrace(ctx, board3, piece, ox, oy, cell, view);
   drawCubes(ctx, board3, piece, ox, oy, cell, view);
+  // Лист 6 (R10): тень места падения — ПОСЛЕ всех кубов, контуром (без
+  // заливки, линия 2 px, цвет фигуры), а не полупрозрачной заливкой до кубов.
+  drawGhost(ctx, board3, piece, ox, oy, cell, view);
   // Стрелки поворота вокруг экранных осей у текущей фигуры (3D, лист 2/3).
   // Лист 2 (п.3.6): рисуются только когда видны (opts.arrowsVisible !== false —
   // main.js: toggleArrows/H, на таче скрыты по умолчанию); геометрия от клетки
