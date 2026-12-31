@@ -125,35 +125,76 @@ function themeChangedDispatcher() {
   }
 }
 
-// --- Safe area -------------------------------------------------------------
+// --- Safe area (лист 7, R12) -----------------------------------------------
 
-// Отступы: safeAreaInset / contentSafeAreaInset (если есть) и CSS
-// env(safe-area-inset-*). Возвращает вычисленные значения (для тестов/логов);
-// применяет padding на documentElement (вне Telegram — нули, без ошибок).
-export function safeAreaInsets() {
-  const wa = (typeof window !== 'undefined' && window.Telegram && window.Telegram.WebApp) || null;
+// Отступы из safeAreaInset / contentSafeAreaInset (числа Telegram) и CSS
+// env(safe-area-inset-*). ЧИСТАЯ: только считает px-строки, ничего не применяет
+// и не читает DOM. top = safeAreaInset.top + contentSafeAreaInset.top
+// (лист 7: «отступ сверху #app = tg-safe-area-inset-top + tg-content-safe-area-inset-top»).
+export function calcSafeAreaInsets(wa) {
   const inset = (wa && (wa.safeAreaInset || wa.contentSafeAreaInset)) || null;
-  const env = (name) => {
-    if (typeof window !== 'undefined' && window.CSS && typeof window.CSS.supports === 'function') {
-      try { const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim(); if (v) return v; } catch (e) {}
-    }
-    return '0px';
+  const num = (v) => (typeof v === 'number' ? `${v}px` : null);
+  const t = num(inset && inset.top) || '0px';
+  const ct = num((wa && wa.contentSafeAreaInset && wa.contentSafeAreaInset.top)) || '0px';
+  const b = num(inset && inset.bottom) || '0px';
+  const l = num(inset && inset.left) || '0px';
+  const r = num(inset && inset.right) || '0px';
+  return { top: t, contentTop: ct, bottom: b, left: l, right: r };
+}
+
+// Расчёт отступов #app из safeAreaInset/contentSafeAreaInset — чистая функция
+// (лист 7, тест test/telegram.test.js): сверху safeAreaInset.top +
+// contentSafeAreaInset.top, остальные стороны — safeAreaInset. Вход — числа
+// (как из Telegram) или px-строки; выход — px-строки для style.padding*.
+export function calcSafeAreaPadding(insets) {
+  const px = (v) => (typeof v === 'number' ? `${v}px` : (typeof v === 'string' && v.trim() !== '' ? v.trim() : '0px'));
+  const top = (parseFloat(px(insets && insets.top)) + parseFloat(px(insets && insets.contentTop))).toFixed(0) + 'px';
+  return {
+    top,
+    right: px(insets && insets.right),
+    bottom: px(insets && insets.bottom),
+    left: px(insets && insets.left),
   };
-  const t = inset && typeof inset.top === 'number' ? `${inset.top}px` : env('safe-area-inset-top');
-  const b = inset && typeof inset.bottom === 'number' ? `${inset.bottom}px` : env('safe-area-inset-bottom');
-  const l = inset && typeof inset.left === 'number' ? `${inset.left}px` : env('safe-area-inset-left');
-  const r = inset && typeof inset.right === 'number' ? `${inset.right}px` : env('safe-area-inset-right');
-  const vars = { '--t-safe-top': t, '--t-safe-bottom': b, '--t-safe-left': l, '--t-safe-right': r };
+}
+
+// Применить safe area: CSS-переменные --tg-safe-area-inset-* и
+// --tg-content-safe-area-inset-* на :root (фолбэк, если Telegram их не выставил),
+// padding — на #app (НЕ на <html>: лист 7 «padding на <html> больше не ставить»).
+// Возвращает вычисленные значения (для тестов/логов). Вне Telegram — нули, без ошибок.
+export function applySafeArea() {
+  const wa = (typeof window !== 'undefined' && window.Telegram && window.Telegram.WebApp) || null;
+  const s = calcSafeAreaInsets(wa);
+  const vars = {
+    '--tg-safe-area-inset-top': s.top,
+    '--tg-safe-area-inset-bottom': s.bottom,
+    '--tg-safe-area-inset-left': s.left,
+    '--tg-safe-area-inset-right': s.right,
+    '--tg-content-safe-area-inset-top': s.contentTop,
+  };
   if (typeof document !== 'undefined' && document.documentElement) {
     try {
-      document.documentElement.style.setProperty('padding-top', t);
-      document.documentElement.style.setProperty('padding-bottom', b);
-      document.documentElement.style.setProperty('padding-left', l);
-      document.documentElement.style.setProperty('padding-right', r);
       for (const [k, v] of Object.entries(vars)) document.documentElement.style.setProperty(k, v);
     } catch (e) { /* ignore */ }
   }
-  return { top: t, bottom: b, left: l, right: r, cssVars: vars };
+  const app = (typeof document !== 'undefined' && document.getElementById && document.getElementById('app')) || null;
+  if (app) {
+    try {
+      const p = calcSafeAreaPadding({ top: s.top, contentTop: s.contentTop, right: s.right, bottom: s.bottom, left: s.left });
+      app.style.paddingTop = p.top;
+      app.style.paddingRight = p.right;
+      app.style.paddingBottom = p.bottom;
+      app.style.paddingLeft = p.left;
+    } catch (e) { /* ignore */ }
+  }
+  return { ...s, padding: calcSafeAreaPadding({ top: s.top, contentTop: s.contentTop, right: s.right, bottom: s.bottom, left: s.left }) };
+}
+
+// Совместимая обёртка (лист 1): не падает вне Telegram, возвращает нули.
+// DOM не трогает — отступы применяет applySafeArea (лист 7).
+export function safeAreaInsets() {
+  const wa = (typeof window !== 'undefined' && window.Telegram && window.Telegram.WebApp) || null;
+  const s = calcSafeAreaInsets(wa);
+  return { top: s.top, bottom: s.bottom, left: s.left, right: s.right, cssVars: {} };
 }
 
 // --- BackButton -------------------------------------------------------------
@@ -257,13 +298,99 @@ export function initTelegram() {
   }
 }
 
-// Полная обвязка при старте: инициализация + тема + safe area.
+// Полная обвязка при старте: инициализация + тема + safe area (лист 7:
+// отступы #app из --tg-safe-area-inset-* / --tg-content-safe-area-inset-*,
+// padding на <html> не ставится — applySafeArea).
 export function bootstrapTelegram() {
   const ok = initTelegram();
   applyTheme((typeof window !== 'undefined' && window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.themeParams) || null);
-  safeAreaInsets();
+  applySafeArea();
   return ok;
 }
+
+// --- Полный экран (лист 7, решение 1, R11) ---------------------------------
+
+// Кнопка ⛶ видна, только если true. В Telegram — isVersionAtLeast('8.0') и есть
+// WebApp.requestFullscreen; вне Telegram — document.fullscreenEnabled.
+// Без Telegram и без document.fullscreenEnabled — false, без исключений.
+export function fullscreenSupported() {
+  const wa = (typeof window !== 'undefined' && window.Telegram && window.Telegram.WebApp) || null;
+  if (wa) return isVersionAtLeast('8.0') && typeof wa.requestFullscreen === 'function';
+  if (typeof document !== 'undefined' && document.fullscreenEnabled === true) return true;
+  return false;
+}
+
+// Переключить полный экран. В Telegram — isFullscreen ? exitFullscreen() : requestFullscreen();
+// вне — document.documentElement.requestFullscreen() / document.exitFullscreen().
+// Ошибку fullscreenFailed (UNSUPPORTED) — одной строкой в netStatus/сообщении
+// через onError(code) (main.js: netSetStatus(fullscreenErrorText(code))), игру не ронять.
+export function toggleFullscreen(onError) {
+  const wa = (typeof window !== 'undefined' && window.Telegram && window.Telegram.WebApp) || null;
+  const fail = (code) => { if (typeof onError === 'function') { try { onError(code); } catch (e) { /* ignore */ } } };
+  try {
+    if (wa) {
+      if (wa.isFullscreen) { if (typeof wa.exitFullscreen === 'function') wa.exitFullscreen(); }
+      else if (typeof wa.requestFullscreen === 'function') wa.requestFullscreen();
+      else fail('UNSUPPORTED');
+    } else if (typeof document !== 'undefined' && document.documentElement) {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else document.documentElement.requestFullscreen();
+    } else fail('UNSUPPORTED');
+  } catch (e) {
+    fail('UNSUPPORTED');
+  }
+}
+
+// Текст ошибки fullscreenFailed одной строкой (для netStatus/сообщения).
+export function fullscreenErrorText(code) {
+  if (code === 'UNSUPPORTED') return 'Полный экран недоступен в этом окне (Telegram 8.0+)';
+  return 'Полный экран недоступен';
+}
+
+// --- События окна Telegram (лист 7, R12) ------------------------------------
+
+const windowEventHandlers = new Map(); // имя события -> Set(handler)
+
+function windowEventDispatcher(name) {
+  return (ev) => {
+    for (const h of [...(windowEventHandlers.get(name) || [])]) {
+      try { h(ev); } catch (e) { /* ignore — игру не роняем */ }
+    }
+  };
+}
+
+function subscribeWindowEvent(name, handler) {
+  if (typeof handler !== 'function') return false;
+  if (!windowEventHandlers.has(name)) windowEventHandlers.set(name, new Set());
+  windowEventHandlers.get(name).add(handler);
+  const wa = (typeof window !== 'undefined' && window.Telegram && window.Telegram.WebApp) || null;
+  if (wa && typeof wa.onEvent === 'function') {
+    try { wa.onEvent(name, windowEventDispatcher(name)); } catch (e) { /* ignore */ }
+  }
+  return true;
+}
+
+function unsubscribeWindowEvent(name, handler) {
+  const set = windowEventHandlers.get(name);
+  if (set) set.delete(handler);
+  return true;
+}
+
+// fullscreenChanged → обновить отступы и вызвать пересчёт раскладки (main.js).
+export function onFullscreenChanged(handler) { return subscribeWindowEvent('fullscreenChanged', handler); }
+export function offFullscreenChanged(handler) { return unsubscribeWindowEvent('fullscreenChanged', handler); }
+
+// viewportChanged → пересчёт ТОЛЬКО при isStateStable (лист 7).
+export function onViewportChanged(handler) { return subscribeWindowEvent('viewportChanged', handler); }
+export function offViewportChanged(handler) { return unsubscribeWindowEvent('viewportChanged', handler); }
+
+// safeAreaChanged → обновить отступы и пересчёт раскладки.
+export function onSafeAreaChanged(handler) { return subscribeWindowEvent('safeAreaChanged', handler); }
+export function offSafeAreaChanged(handler) { return unsubscribeWindowEvent('safeAreaChanged', handler); }
+
+// contentSafeAreaChanged → обновить отступы и пересчёт раскладки.
+export function onContentSafeAreaChanged(handler) { return subscribeWindowEvent('contentSafeAreaChanged', handler); }
+export function offContentSafeAreaChanged(handler) { return unsubscribeWindowEvent('contentSafeAreaChanged', handler); }
 
 export default {
   isTelegram,
@@ -274,6 +401,20 @@ export default {
   subscribeThemeChanged,
   unsubscribeThemeChanged,
   safeAreaInsets,
+  applySafeArea,
+  calcSafeAreaInsets,
+  calcSafeAreaPadding,
+  fullscreenSupported,
+  toggleFullscreen,
+  fullscreenErrorText,
+  onFullscreenChanged,
+  offFullscreenChanged,
+  onViewportChanged,
+  offViewportChanged,
+  onSafeAreaChanged,
+  offSafeAreaChanged,
+  onContentSafeAreaChanged,
+  offContentSafeAreaChanged,
   onBack,
   showBackButton,
   hideBackButton,
