@@ -24,6 +24,8 @@ import {
   fullscreenErrorText,
   onFullscreenChanged,
   offFullscreenChanged,
+  onFullscreenFailed,
+  offFullscreenFailed,
   onViewportChanged,
   offViewportChanged,
   onSafeAreaChanged,
@@ -323,13 +325,78 @@ test('лист 7: fullscreenErrorText — одна строка для netStatus
 
 test('лист 7: события окна вне Telegram — подписка/отписка не падают, диспетчер не стреляет', () => {
   assert.equal(onFullscreenChanged(() => {}), true);
+  assert.equal(onFullscreenFailed(() => {}), true);
   assert.equal(onViewportChanged(() => {}), true);
   assert.equal(onSafeAreaChanged(() => {}), true);
   assert.equal(onContentSafeAreaChanged(() => {}), true);
   assert.equal(offFullscreenChanged(() => {}), true);
+  assert.equal(offFullscreenFailed(() => {}), true);
   assert.equal(offViewportChanged(() => {}), true);
   assert.equal(offSafeAreaChanged(() => {}), true);
   assert.equal(offContentSafeAreaChanged(() => {}), true);
+});
+
+test('лист 7: событие fullscreenFailed (Telegram) — диспетчер доставляет {error}, исключений нет, строка одна', () => {
+  let dispatcher = null;
+  globalThis.window = { Telegram: { WebApp: { onEvent: (name, d) => { if (name === 'fullscreenFailed') dispatcher = d; } } } };
+  try {
+    let got = null;
+    const h0 = (ev) => { got = ev; };
+    assert.equal(onFullscreenFailed(h0), true);
+    assert.ok(typeof dispatcher === 'function', 'onEvent(fullscreenFailed) зарегистрирован');
+    let thrown = null;
+    try { dispatcher({ error: 'UNSUPPORTED' }); } catch (e) { thrown = e; }
+    assert.equal(thrown, null, 'диспетчер не бросает — игру не роняем');
+    assert.deepEqual(got, { error: 'UNSUPPORTED' });
+    assert.equal(fullscreenErrorText(got.error), 'Полный экран недоступен в этом окне (Telegram 8.0+)'); // одна строка
+    dispatcher({ error: 'ALREADY_FULLSCREEN' });
+    assert.equal(got.error, 'ALREADY_FULLSCREEN');
+    assert.equal(fullscreenErrorText('ALREADY_FULLSCREEN'), 'Полный экран уже включён'); // одна строка
+    assert.equal(fullscreenErrorText('x'), 'Полный экран недоступен'); // прочие коды — общая строка
+    // отписка: handler больше не вызывается (все подписчики отписываются, чтобы не затирали got)
+    const h1 = () => { got = { error: 'h1' }; };
+    onFullscreenFailed(h1);
+    const h = () => { got = { error: 'again' }; };
+    onFullscreenFailed(h);
+    offFullscreenFailed(h0);
+    offFullscreenFailed(h1);
+    offFullscreenFailed(h);
+    dispatcher({ error: 'UNSUPPORTED' });
+    assert.equal(got.error, 'ALREADY_FULLSCREEN'); // ни один handler не вызвался
+  } finally { delete globalThis.window; }
+});
+
+test('лист 7: toggleFullscreen вне Telegram — отказ Promise у requestFullscreen → onError(UNSUPPORTED), unhandledrejection нет', () => {
+  let errCode = null;
+  globalThis.document = { fullscreenEnabled: true, fullscreenElement: null, documentElement: { requestFullscreen: () => Promise.reject(new Error('blocked')) } };
+  try {
+    let thrown = null;
+    try { toggleFullscreen((code) => { errCode = code; }); } catch (e) { thrown = e; }
+    assert.equal(thrown, null, 'синхронно не бросает');
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        assert.equal(errCode, 'UNSUPPORTED', 'отказ requestFullscreen → одна строка UNSUPPORTED');
+        resolve();
+      }, 0);
+    });
+  } finally { delete globalThis.document; }
+});
+
+test('лист 7: toggleFullscreen вне Telegram — отказ Promise у exitFullscreen → onError(UNSUPPORTED)', () => {
+  let errCode = null;
+  const el = {};
+  globalThis.document = { fullscreenEnabled: true, fullscreenElement: el, documentElement: el, exitFullscreen: () => Promise.reject(new Error('blocked')) };
+  try {
+    let thrown = null;
+    try { toggleFullscreen((code) => { errCode = code; }); } catch (e) { thrown = e; }
+    assert.equal(thrown, null, 'синхронно не бросает');
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        assert.equal(errCode, 'UNSUPPORTED', 'отказ exitFullscreen → одна строка UNSUPPORTED');
+        resolve();
+      }, 0);
+    });
+  } finally { delete globalThis.document; }
 });
 
 test('лист 7: событие окна — диспетчер вызывает подписчика с событием; отписка удаляет', () => {

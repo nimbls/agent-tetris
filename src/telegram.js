@@ -322,19 +322,34 @@ export function fullscreenSupported() {
 
 // Переключить полный экран. В Telegram — isFullscreen ? exitFullscreen() : requestFullscreen();
 // вне — document.documentElement.requestFullscreen() / document.exitFullscreen().
-// Ошибку fullscreenFailed (UNSUPPORTED) — одной строкой в netStatus/сообщении
-// через onError(code) (main.js: netSetStatus(fullscreenErrorText(code))), игру не ронять.
+// В Telegram requestFullscreen/exitFullscreen не бросают, а присылают событие
+// fullscreenFailed (error=UNSUPPORTED/ALREADY_FULLSCREEN) — его ловит onFullscreenFailed
+// (main.js: netSetStatus(fullscreenErrorText(ev.error))). Вне Telegram методы возвращают
+// Promise: отказ (reject) try/catch не ловит — вешаем .catch(() => fail('UNSUPPORTED')).
+// Синхронный бросок тоже не роняет игру: fail('UNSUPPORTED') одной строкой.
 export function toggleFullscreen(onError) {
   const wa = (typeof window !== 'undefined' && window.Telegram && window.Telegram.WebApp) || null;
   const fail = (code) => { if (typeof onError === 'function') { try { onError(code); } catch (e) { /* ignore */ } } };
+  // Вызвать метод полного экрана: синхронный бросок → fail; отказ Promise → .catch → fail.
+  const call = (fn) => {
+    try {
+      const r = fn();
+      if (r && typeof r.then === 'function') r.catch(() => fail('UNSUPPORTED')); // reject try/catch не ловит
+      return true;
+    } catch (e) {
+      fail('UNSUPPORTED');
+      return false;
+    }
+  };
   try {
     if (wa) {
-      if (wa.isFullscreen) { if (typeof wa.exitFullscreen === 'function') wa.exitFullscreen(); }
-      else if (typeof wa.requestFullscreen === 'function') wa.requestFullscreen();
+      if (wa.isFullscreen) { if (typeof wa.exitFullscreen === 'function') call(() => wa.exitFullscreen()); else fail('UNSUPPORTED'); }
+      else if (typeof wa.requestFullscreen === 'function') call(() => wa.requestFullscreen());
       else fail('UNSUPPORTED');
     } else if (typeof document !== 'undefined' && document.documentElement) {
-      if (document.fullscreenElement) document.exitFullscreen();
-      else document.documentElement.requestFullscreen();
+      if (document.fullscreenElement) { if (typeof document.exitFullscreen === 'function') call(() => document.exitFullscreen()); else fail('UNSUPPORTED'); }
+      else if (typeof document.documentElement.requestFullscreen === 'function') call(() => document.documentElement.requestFullscreen());
+      else fail('UNSUPPORTED');
     } else fail('UNSUPPORTED');
   } catch (e) {
     fail('UNSUPPORTED');
@@ -344,6 +359,7 @@ export function toggleFullscreen(onError) {
 // Текст ошибки fullscreenFailed одной строкой (для netStatus/сообщения).
 export function fullscreenErrorText(code) {
   if (code === 'UNSUPPORTED') return 'Полный экран недоступен в этом окне (Telegram 8.0+)';
+  if (code === 'ALREADY_FULLSCREEN') return 'Полный экран уже включён';
   return 'Полный экран недоступен';
 }
 
@@ -380,6 +396,11 @@ function unsubscribeWindowEvent(name, handler) {
 export function onFullscreenChanged(handler) { return subscribeWindowEvent('fullscreenChanged', handler); }
 export function offFullscreenChanged(handler) { return unsubscribeWindowEvent('fullscreenChanged', handler); }
 
+// fullscreenFailed → ошибка полного экрана (Telegram: requestFullscreen не бросает,
+// а присылает событие fullscreenFailed с error=UNSUPPORTED/ALREADY_FULLSCREEN).
+export function onFullscreenFailed(handler) { return subscribeWindowEvent('fullscreenFailed', handler); }
+export function offFullscreenFailed(handler) { return unsubscribeWindowEvent('fullscreenFailed', handler); }
+
 // viewportChanged → пересчёт ТОЛЬКО при isStateStable (лист 7).
 export function onViewportChanged(handler) { return subscribeWindowEvent('viewportChanged', handler); }
 export function offViewportChanged(handler) { return unsubscribeWindowEvent('viewportChanged', handler); }
@@ -409,6 +430,8 @@ export default {
   fullscreenErrorText,
   onFullscreenChanged,
   offFullscreenChanged,
+  onFullscreenFailed,
+  offFullscreenFailed,
   onViewportChanged,
   offViewportChanged,
   onSafeAreaChanged,

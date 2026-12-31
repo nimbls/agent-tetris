@@ -10,7 +10,7 @@ import { sizeCanvas, toCanvasPoint, cssSize, cellStepPx } from './canvas.js'; //
 import { drawBoard3d, drawNext3d, pieceArrows } from './render3d.js';
 import { ISO_CELL } from './iso.js';
 import { isHandledKey, isKeyupReset } from './keys.js';
-import { bootstrapTelegram, hideBackButton, showBackButton, onBack, isTelegram, currentRoom, openInviteLink, appliedThemeVars, fullscreenSupported, toggleFullscreen, fullscreenErrorText, onFullscreenChanged, onViewportChanged, onSafeAreaChanged, onContentSafeAreaChanged, applySafeArea } from './telegram.js';
+import { bootstrapTelegram, hideBackButton, showBackButton, onBack, isTelegram, currentRoom, openInviteLink, appliedThemeVars, fullscreenSupported, toggleFullscreen, fullscreenErrorText, onFullscreenChanged, onFullscreenFailed, onViewportChanged, onSafeAreaChanged, onContentSafeAreaChanged, applySafeArea } from './telegram.js';
 import { recognizeGestures } from './touch.js';
 import { nextView, screenToWorld, screenAxisToWorld } from './camera.js';
 import { hitTestArrows, drawGlyph, GLYPH_R } from './arrows.js';
@@ -751,6 +751,9 @@ onFullscreenChanged(() => {
   applySafeArea();
   applyFit(); render();
 });
+// Лист 7 (R11): в Telegram requestFullscreen не бросает, а присылает fullscreenFailed
+// (error=UNSUPPORTED/ALREADY_FULLSCREEN) — одной строкой в netStatus, игру не роняем.
+onFullscreenFailed((ev) => { netSetStatus(fullscreenErrorText((ev && ev.error) || 'UNSUPPORTED')); });
 onViewportChanged((ev) => { if (ev && ev.isStateStable === false) return; applySafeArea(); applyFit(); render(); });
 onSafeAreaChanged(() => { applySafeArea(); applyFit(); render(); });
 onContentSafeAreaChanged(() => { applySafeArea(); applyFit(); render(); });
